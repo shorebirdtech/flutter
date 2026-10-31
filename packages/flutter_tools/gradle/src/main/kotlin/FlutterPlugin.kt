@@ -656,6 +656,8 @@ class FlutterPlugin : Plugin<Project> {
                 project.findProperty("shorebird-public-key")?.toString()
             val shorebirdReleaseVersionValue: String? =
                 project.findProperty("shorebird-release-version")?.toString()
+            val shorebirdAppIdValue: String? =
+                project.findProperty("shorebird-app-id")?.toString()
             val deferredComponentsValue: Boolean =
                 project.findProperty("deferred-components")?.toString()?.toBoolean() ?: false
             val validateDeferredComponentsValue: Boolean =
@@ -748,6 +750,7 @@ class FlutterPlugin : Plugin<Project> {
                     codeSizeDirectory = codeSizeDirectoryValue
                     shorebirdPublicKey = shorebirdPublicKeyValue
                     shorebirdReleaseVersion = shorebirdReleaseVersionValue
+                    shorebirdAppId = shorebirdAppIdValue
                     deferredComponents = deferredComponentsValue
                     validateDeferredComponents = validateDeferredComponentsValue
                     flavor = flavorValue
