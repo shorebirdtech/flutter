@@ -32,12 +32,25 @@
       },
       {"type": "verify_exported"}
     ],
+    "sbom": [
+      {
+        "id": "android-arm64-release",
+        "builds": [
+          {
+            "out_dir": "ci/android_release_arm64",
+            "roots": [
+              "//flutter/shell/platform/android:flutter_shell_native"
+            ]
+          }
+        ]
+      }
+    ],
     "artifacts": [
       {"src": "ci/android_release_arm64/zip_archives/android-arm64-release/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm64-release/artifacts.zip"},
       {"src": "ci/android_release_arm64/zip_archives/android-arm64-release/linux-x64.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm64-release/linux-x64.zip"},
       {"src": "ci/android_release_arm64/zip_archives/android-arm64-release/symbols.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm64-release/symbols.zip"},
       {"src": "ci/android_release_arm64/arm64_v8a_release.pom", "dst": "download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-$engine/arm64_v8a_release-1.0.0-$engine.pom"},
-      {"src": "ci/android_release_arm64/arm64_v8a_release.jar", "dst": "download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-$engine/arm64_v8a_release-1.0.0-$engine.jar"},
+      {"src": "ci/android_release_arm64/arm64_v8a_release.jar", "dst": "download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-$engine/arm64_v8a_release-1.0.0-$engine.jar", "sbom": ["android-arm64-release"]},
       {"src": "ci/android_release_arm64/arm64_v8a_release.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-$engine/arm64_v8a_release-1.0.0-$engine.maven-metadata.xml"},
       {"src": "ci/android_debug_arm64/zip_archives/android-arm64/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm64/artifacts.zip"},
       {"src": "ci/android_debug_arm64/zip_archives/android-arm64/symbols.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm64/symbols.zip"},
@@ -81,15 +94,42 @@
       },
       {"type": "verify_exported"}
     ],
+    "sbom": [
+      {
+        "id": "android-arm-release",
+        "builds": [
+          {
+            "out_dir": "ci/android_release",
+            "roots": [
+              "//flutter/shell/platform/android:flutter_shell_native"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "android-embedding-release",
+        "paths": [
+          "flutter/shell/platform/android"
+        ]
+      },
+      {
+        "id": "sky-engine",
+        "paths": [
+          "flutter/lib/ui",
+          "flutter/sky/packages/sky_engine"
+        ]
+      }
+    ],
     "artifacts": [
       {"src": "ci/android_release/zip_archives/android-arm-release/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm-release/artifacts.zip"},
       {"src": "ci/android_release/zip_archives/android-arm-release/linux-x64.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm-release/linux-x64.zip"},
       {"src": "ci/android_release/zip_archives/android-arm-release/symbols.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm-release/symbols.zip"},
       {"src": "ci/android_release/armeabi_v7a_release.pom", "dst": "download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-$engine/armeabi_v7a_release-1.0.0-$engine.pom"},
-      {"src": "ci/android_release/armeabi_v7a_release.jar", "dst": "download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-$engine/armeabi_v7a_release-1.0.0-$engine.jar"},
+      {"src": "ci/android_release/armeabi_v7a_release.jar", "dst": "download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-$engine/armeabi_v7a_release-1.0.0-$engine.jar", "sbom": ["android-arm-release"]},
       {"src": "ci/android_release/armeabi_v7a_release.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-$engine/armeabi_v7a_release-1.0.0-$engine.maven-metadata.xml"},
       {"src": "ci/android_release/flutter_embedding_release.pom", "dst": "download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.pom"},
-      {"src": "ci/android_release/flutter_embedding_release.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.jar"},
+      {"src": "ci/android_release/flutter_embedding_release.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.jar", "sbom": ["android-embedding-release"]},
+      {"src": "ci/android_release/flutter_embedding_release-sources.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine-sources.jar"},
       {"src": "ci/android_release/flutter_embedding_release.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.maven-metadata.xml"},
       {"src": "ci/android_debug/zip_archives/android-arm/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm/artifacts.zip"},
       {"src": "ci/android_debug/zip_archives/android-arm/symbols.zip", "dst": "flutter_infra_release/flutter/$engine/android-arm/symbols.zip"},
@@ -104,11 +144,13 @@
       {"src": "ci/android_profile/armeabi_v7a_profile.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/armeabi_v7a_profile/1.0.0-$engine/armeabi_v7a_profile-1.0.0-$engine.maven-metadata.xml"},
       {"src": "ci/android_debug/flutter_embedding_debug.pom", "dst": "download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine.pom"},
       {"src": "ci/android_debug/flutter_embedding_debug.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine.jar"},
+      {"src": "ci/android_debug/flutter_embedding_debug-sources.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine-sources.jar"},
       {"src": "ci/android_debug/flutter_embedding_debug.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine.maven-metadata.xml"},
       {"src": "ci/android_profile/flutter_embedding_profile.pom", "dst": "download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine.pom"},
       {"src": "ci/android_profile/flutter_embedding_profile.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine.jar"},
+      {"src": "ci/android_profile/flutter_embedding_profile-sources.jar", "dst": "download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine-sources.jar"},
       {"src": "ci/android_profile/flutter_embedding_profile.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine.maven-metadata.xml"},
-      {"src": "ci/android_debug/zip_archives/sky_engine.zip", "dst": "flutter_infra_release/flutter/$engine/sky_engine.zip"},
+      {"src": "ci/android_debug/zip_archives/sky_engine.zip", "dst": "flutter_infra_release/flutter/$engine/sky_engine.zip", "sbom": ["sky-engine"]},
       {"src": "ci/android_debug/zip_archives/flutter_gpu.zip", "dst": "flutter_infra_release/flutter/$engine/flutter_gpu.zip"}
     ]
   },
@@ -141,12 +183,25 @@
       },
       {"type": "verify_exported"}
     ],
+    "sbom": [
+      {
+        "id": "android-x64-release",
+        "builds": [
+          {
+            "out_dir": "ci/android_release_x64",
+            "roots": [
+              "//flutter/shell/platform/android:flutter_shell_native"
+            ]
+          }
+        ]
+      }
+    ],
     "artifacts": [
       {"src": "ci/android_release_x64/zip_archives/android-x64-release/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/android-x64-release/artifacts.zip"},
       {"src": "ci/android_release_x64/zip_archives/android-x64-release/linux-x64.zip", "dst": "flutter_infra_release/flutter/$engine/android-x64-release/linux-x64.zip"},
       {"src": "ci/android_release_x64/zip_archives/android-x64-release/symbols.zip", "dst": "flutter_infra_release/flutter/$engine/android-x64-release/symbols.zip"},
       {"src": "ci/android_release_x64/x86_64_release.pom", "dst": "download.flutter.io/io/flutter/x86_64_release/1.0.0-$engine/x86_64_release-1.0.0-$engine.pom"},
-      {"src": "ci/android_release_x64/x86_64_release.jar", "dst": "download.flutter.io/io/flutter/x86_64_release/1.0.0-$engine/x86_64_release-1.0.0-$engine.jar"},
+      {"src": "ci/android_release_x64/x86_64_release.jar", "dst": "download.flutter.io/io/flutter/x86_64_release/1.0.0-$engine/x86_64_release-1.0.0-$engine.jar", "sbom": ["android-x64-release"]},
       {"src": "ci/android_release_x64/x86_64_release.maven-metadata.xml", "dst": "download.flutter.io/io/flutter/x86_64_release/1.0.0-$engine/x86_64_release-1.0.0-$engine.maven-metadata.xml"},
       {"src": "ci/android_debug_x64/zip_archives/android-x64/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/android-x64/artifacts.zip"},
       {"src": "ci/android_debug_x64/zip_archives/android-x64/symbols.zip", "dst": "flutter_infra_release/flutter/$engine/android-x64/symbols.zip"},
@@ -167,7 +222,7 @@
         "type": "builder",
         "builds": ["linux_host_engine/ci/host_release"],
         "ninja_targets": {
-          "add": ["dart_sdk", "flutter/tools/font_subset"],
+          "add": ["dart_sdk", "flutter/tools/font_subset", "flutter/tools/licenses_cpp"],
           "why": "What this shard's artifacts, composes or later steps need that upstream's build doesn't list."
         }
       },
@@ -188,10 +243,20 @@
         "command": "mkdir -p out/ci/host_release/aot_tools && out/ci/host_release/dart-sdk/bin/dart pub get --offline --directory=flutter/third_party/dart/pkg/aot_tools && out/ci/host_release/dart-sdk/bin/dart compile kernel flutter/third_party/dart/pkg/aot_tools/bin/aot_tools.dart -o out/ci/host_release/aot_tools/aot-tools.dill"
       }
     ],
+    "sbom_licenses": {"out_dir": "ci/host_release"},
+    "sbom": [
+      {
+        "id": "flutter-patched-sdk-product",
+        "paths": [
+          "flutter/third_party/dart/sdk/lib",
+          "flutter/lib/ui"
+        ]
+      }
+    ],
     "artifacts": [
       {"src": "ci/host_release/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-linux-x64.zip", "zip": true, "content_hash": true},
       {"src": "ci/host_release/zip_archives/linux-x64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64/font-subset.zip"},
-      {"src": "ci/host_release/zip_archives/flutter_patched_sdk_product.zip", "dst": "flutter_infra_release/flutter/$engine/flutter_patched_sdk_product.zip"},
+      {"src": "ci/host_release/zip_archives/flutter_patched_sdk_product.zip", "dst": "flutter_infra_release/flutter/$engine/flutter_patched_sdk_product.zip", "sbom": ["flutter-patched-sdk-product"]},
       {"src": "ci/host_debug/zip_archives/linux-x64/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64/artifacts.zip"},
       {"src": "ci/host_debug/zip_archives/flutter_patched_sdk.zip", "dst": "flutter_infra_release/flutter/$engine/flutter_patched_sdk.zip"},
       {"src": "ci/host_release/aot_tools/aot-tools.dill", "dst": "shorebird/$engine/aot-tools.dill"}
@@ -216,8 +281,21 @@
         "builds": ["linux_host_desktop_engine/ci/host_profile_desktop"]
       }
     ],
+    "sbom": [
+      {
+        "id": "linux-x64-release",
+        "builds": [
+          {
+            "out_dir": "ci/host_release_desktop",
+            "roots": [
+              "//flutter/shell/platform/linux:flutter_linux_gtk"
+            ]
+          }
+        ]
+      }
+    ],
     "artifacts": [
-      {"src": "ci/host_release_desktop/zip_archives/linux-x64-release/linux-x64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64-release/linux-x64-flutter-gtk.zip"},
+      {"src": "ci/host_release_desktop/zip_archives/linux-x64-release/linux-x64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64-release/linux-x64-flutter-gtk.zip", "sbom": ["linux-x64-release"]},
       {"src": "ci/host_debug_desktop/zip_archives/linux-x64-debug/linux-x64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64-debug/linux-x64-flutter-gtk.zip"},
       {"src": "ci/host_profile_desktop/zip_archives/linux-x64-profile/linux-x64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64-profile/linux-x64-flutter-gtk.zip"}
     ]
@@ -279,8 +357,21 @@
         "out_dir": "linux_release_arm64"
       }
     ],
+    "sbom": [
+      {
+        "id": "linux-arm64-release",
+        "builds": [
+          {
+            "out_dir": "linux_release_arm64",
+            "roots": [
+              "//flutter/shell/platform/linux:flutter_linux_gtk"
+            ]
+          }
+        ]
+      }
+    ],
     "artifacts": [
-      {"src": "linux_release_arm64/zip_archives/linux-arm64-release/linux-arm64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-arm64-release/linux-arm64-flutter-gtk.zip"}
+      {"src": "linux_release_arm64/zip_archives/linux-arm64-release/linux-arm64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-arm64-release/linux-arm64-flutter-gtk.zip", "sbom": ["linux-arm64-release"]}
     ]
   }
 }

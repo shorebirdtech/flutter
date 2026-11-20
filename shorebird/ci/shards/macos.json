@@ -117,7 +117,32 @@
         }
       }
     ],
-    "compose_input": "ios-framework"
+    "compose_input": "ios-framework",
+    "sbom": [
+      {
+        "id": "ios-release",
+        "builds": [
+          {
+            "out_dir": "ci/ios_release",
+            "roots": [
+              "//flutter/shell/platform/darwin/ios:create_flutter_framework_dylib"
+            ]
+          },
+          {
+            "out_dir": "ci/ios_debug_sim",
+            "roots": [
+              "//flutter/shell/platform/darwin/ios:create_flutter_framework_dylib"
+            ]
+          },
+          {
+            "out_dir": "ci/ios_debug_sim_arm64",
+            "roots": [
+              "//flutter/shell/platform/darwin/ios:create_flutter_framework_dylib"
+            ]
+          }
+        ]
+      }
+    ]
   },
   "ios-debug": {
     "steps": [
@@ -146,6 +171,10 @@
       {
         "type": "builder",
         "builds": ["mac_host_engine/ci/mac_release_arm64", "mac_host_engine/ci/mac_release_framework_arm64"],
+        "gn_args": {
+          "add": ["--gn-arg=shorebird_include_mixed_mode=true"],
+          "why": "Shorebird: the arm64 macOS release engine runs patches in mixed mode (interpreted and AOT code), as iOS does, so they need no executable memory. Its gen_snapshot and analyze_snapshot build and read code for it."
+        },
         "ninja_targets": {
           "add": ["flutter/lib/snapshot:generate_snapshot_bins"],
           "why": "What this shard's artifacts, composes or later steps need that upstream's build doesn't list."
@@ -153,6 +182,19 @@
       }
     ],
     "compose_input": "macos-framework",
+    "sbom": [
+      {
+        "id": "macos-arm64-release",
+        "builds": [
+          {
+            "out_dir": "ci/mac_release_arm64",
+            "roots": [
+              "//flutter/shell/platform/darwin/macos:flutter_framework_dylib"
+            ]
+          }
+        ]
+      }
+    ],
     "artifacts": [
       {"src": "host_release_arm64/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-arm64.zip", "zip": true, "content_hash": true},
       {"src": "ci/mac_release_arm64/zip_archives/darwin-arm64-release/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-release/artifacts.zip"},
@@ -182,6 +224,19 @@
       }
     ],
     "compose_input": "macos-framework",
+    "sbom": [
+      {
+        "id": "macos-x64-release",
+        "builds": [
+          {
+            "out_dir": "ci/host_release",
+            "roots": [
+              "//flutter/shell/platform/darwin/macos:flutter_framework_dylib"
+            ]
+          }
+        ]
+      }
+    ],
     "artifacts": [
       {"src": "host_release/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-x64.zip", "zip": true, "content_hash": true},
       {"src": "ci/host_release/zip_archives/darwin-x64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64/font-subset.zip"},
