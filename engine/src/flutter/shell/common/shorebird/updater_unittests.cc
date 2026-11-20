@@ -5,6 +5,7 @@
 #include "flutter/shell/common/shorebird/updater.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "gtest/gtest.h"
 
@@ -94,6 +95,23 @@ TEST_F(UpdaterTest, MockUpdaterCallLogRecordsSequence) {
   EXPECT_EQ(log[0], "ReportLaunchStart");
   EXPECT_EQ(log[1], "ShouldAutoUpdate");
   EXPECT_EQ(log[2], "ReportLaunchSuccess");
+}
+
+TEST_F(UpdaterTest, MockUpdaterTracksNextBootPatchAssetsDirSeparately) {
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+
+  EXPECT_EQ(Updater::Instance().NextBootPatchPath(), "/patches/1/dlc.vmcode");
+  EXPECT_EQ(Updater::Instance().NextBootPatchAssetsDir(), "/patches/1/assets");
+
+  const auto& log = mock_->call_log();
+  ASSERT_EQ(log.size(), 2u);
+  EXPECT_EQ(log[0], "NextBootPatchPath");
+  EXPECT_EQ(log[1], "NextBootPatchAssetsDir");
+
+  mock_->Reset();
+  EXPECT_EQ(Updater::Instance().NextBootPatchPath(), "");
+  EXPECT_EQ(Updater::Instance().NextBootPatchAssetsDir(), "");
 }
 
 TEST_F(UpdaterTest, MockUpdaterResetClearsState) {
@@ -414,6 +432,67 @@ TEST_F(UpdaterTest, ResetLaunchStateForgetsInit) {
   Updater::Instance().ReportLaunchSuccess();
 
   EXPECT_EQ(mock_->start_update_thread_count(), 0);
+}
+
+TEST_F(UpdaterTest, MockUpdaterRecordsCrashReportsAndResets) {
+  EXPECT_FALSE(Updater::Instance().IsCrashReportingEnabled());
+  EXPECT_EQ(Updater::Instance().CurrentBootPatchNumber(), 0u);
+  EXPECT_TRUE(mock_->crash_reports().empty());
+
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(3);
+  EXPECT_TRUE(Updater::Instance().IsCrashReportingEnabled());
+  EXPECT_EQ(Updater::Instance().CurrentBootPatchNumber(), 3u);
+
+  const uint8_t kinds[] = {kCrashImageVmcode, kCrashImageRelease};
+  const uint64_t pcs[] = {0x1234, 0x5678};
+  Updater::Instance().ReportCrash(0, 0, 2, kinds, pcs);
+  Updater::Instance().ReportCrash(0, 0, 0, nullptr, nullptr);
+
+  ASSERT_EQ(mock_->crash_reports().size(), 2u);
+  EXPECT_EQ(mock_->crash_reports()[0].image_kinds,
+            (std::vector<uint8_t>{kCrashImageVmcode, kCrashImageRelease}));
+  EXPECT_EQ(mock_->crash_reports()[0].pc_offsets,
+            (std::vector<uint64_t>{0x1234, 0x5678}));
+  EXPECT_TRUE(mock_->crash_reports()[1].pc_offsets.empty());
+
+  mock_->Reset();
+  EXPECT_FALSE(Updater::Instance().IsCrashReportingEnabled());
+  EXPECT_EQ(Updater::Instance().CurrentBootPatchNumber(), 0u);
+  EXPECT_TRUE(mock_->crash_reports().empty());
+}
+
+TEST(ParseVirtPcOffsetsTest, ParsesStandardAndCapsAtMaxFrames) {
+  std::string trace =
+      "*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***\n"
+      "pid: 1, tid: 2, name 1.ui\n"
+      "ignored header virt deadbeef\n";
+  for (size_t i = 0; i < 20; ++i) {
+    char buf[128];
+    std::snprintf(buf, sizeof(buf),
+                  "    #%02zu abs 0000007f0000%04zx virt 000000000001%04zx "
+                  "_kDartIsolateSnapshotInstructions+0x%zx\r\n",
+                  i, i, i + 1, i);
+    trace += buf;
+  }
+
+  const std::vector<uint64_t> offsets = ParseVirtPcOffsets(trace);
+  ASSERT_EQ(offsets.size(), kMaxCrashFrames);
+  for (size_t i = 0; i < kMaxCrashFrames; ++i) {
+    EXPECT_EQ(offsets[i], 0x10000u + i + 1);
+  }
+}
+
+TEST(ParseVirtPcOffsetsTest, IgnoresSymbolicAndMalformedFrames) {
+  const std::string trace =
+      "#0      foo (file:///app/main.dart:10:5)\n"
+      "    #00 abs 0000000000001000 virt 0x0000abcd\n"
+      "    #01 abs 0000000000002000 virt nothex\n"
+      "    #02 abs 0000000000003000 virt 1234567890abcdef0\n"
+      "    #03 abs 0000000000004000 virt 000000000000BEEF _kDart+0x1\n";
+
+  const std::vector<uint64_t> offsets = ParseVirtPcOffsets(trace);
+  EXPECT_EQ(offsets, (std::vector<uint64_t>{0xabcd, 0xbeef}));
 }
 
 }  // namespace testing
