@@ -94,6 +94,17 @@ Catch {
     $ProgressPreference = $OriginalProgressPreference
 }
 
+# Shorebird: check the zip against the sha256 pinned in
+# bin/internal/shorebird_engine.sha256sums. Upstream doesn't check the Dart
+# SDK download; ours is checked against the Flutter commit, not the server.
+Try {
+    & "$flutterRoot\bin\internal\shorebird_check_sha256.ps1" $dartSdkZip "flutter_infra_release/flutter/$engineVersion/$dartZipName"
+}
+Catch {
+    Remove-Item $dartSdkZip -Force -ErrorAction SilentlyContinue
+    throw
+}
+
 If (Get-Command 7z -errorAction SilentlyContinue) {
     Write-Host "Expanding downloaded archive with 7z..."
     # The built-in unzippers are painfully slow. Use 7-Zip, if available.

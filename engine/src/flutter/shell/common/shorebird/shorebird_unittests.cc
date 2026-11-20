@@ -1,6 +1,7 @@
 #include "flutter/shell/common/shorebird/shorebird.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -377,6 +378,104 @@ TEST_F(ConfigureShorebirdTest,
             "release-modified");
   EXPECT_TRUE(mock_->call_log().empty());
 }
+
+#if SHOREBIRD_PLATFORM_SUPPORTED
+namespace {
+void* NoOpOpen() {
+  return nullptr;
+}
+uintptr_t NoOpRead(void*, uint8_t*, uintptr_t) {
+  return 0;
+}
+int64_t NoOpSeek(void*, int64_t, int32_t) {
+  return 0;
+}
+void NoOpClose(void*) {}
+
+class ShorebirdRealUpdaterAssetSeamTest : public ::testing::Test {
+ protected:
+  void TearDown() override {
+    shorebird::Updater::ResetInstanceForTesting();
+    shorebird::Updater::ResetLaunchStateForTesting();
+  }
+};
+}  // namespace
+
+TEST_F(ShorebirdRealUpdaterAssetSeamTest,
+       RealUpdaterAssetsDirLoadsThroughShorebirdAssetResolver) {
+  fml::ScopedTemporaryDirectory temp_dir;
+  fml::UniqueFD release_dir = fml::CreateDirectory(
+      temp_dir.fd(), {"release_assets"}, fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(release_dir.is_valid());
+  ASSERT_TRUE(fml::WriteAtomically(release_dir, "modified.txt",
+                                   fml::DataMapping("release-modified")));
+  ASSERT_TRUE(fml::WriteAtomically(temp_dir.fd(), "libapp.so",
+                                   fml::DataMapping("dummy-base")));
+
+  const std::string app_id = "11111111-1111-1111-1111-111111111111";
+  fml::UniqueFD updater_root = fml::CreateDirectory(
+      temp_dir.fd(), {"storage"}, fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(updater_root.is_valid());
+  fml::UniqueFD cache_dir = fml::CreateDirectory(
+      temp_dir.fd(), {"cache"}, fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(cache_dir.is_valid());
+  fml::UniqueFD patch_dir = fml::CreateDirectory(
+      updater_root, {"patches", "1"}, fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(patch_dir.is_valid());
+  fml::UniqueFD assets_dir = fml::CreateDirectory(
+      patch_dir, {"assets"}, fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(assets_dir.is_valid());
+  fml::UniqueFD files_dir = fml::CreateDirectory(
+      assets_dir, {"files"}, fml::FilePermission::kReadWrite);
+  ASSERT_TRUE(files_dir.is_valid());
+
+  ASSERT_TRUE(fml::WriteAtomically(
+      updater_root, "state.json",
+      fml::DataMapping(
+          R"({"client_id":"22222222-2222-4222-8222-222222222222","release_version":"1.0.0+1","queued_events":[]})")));
+  ASSERT_TRUE(fml::WriteAtomically(
+      updater_root, "pointers.json",
+      fml::DataMapping(
+          R"({"next_boot_patch":1,"last_booted_patch":null,"currently_booting_patch":null,"boot_started_at":null})")));
+  ASSERT_TRUE(fml::WriteAtomically(
+      patch_dir, "state.json",
+      fml::DataMapping(
+          R"({"kind":"Installed","signature":null,"size":0,"has_code_artifact":false})")));
+  ASSERT_TRUE(fml::WriteAtomically(
+      assets_dir, "manifest.json",
+      fml::DataMapping(
+          R"({"version":1,"assets":{"modified.txt":{"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":14,"encoding":"whole"}}})")));
+  ASSERT_TRUE(fml::WriteAtomically(files_dir, "modified.txt",
+                                   fml::DataMapping("patch-modified")));
+
+  shorebird::Updater::SetInstanceForTesting(
+      std::make_unique<shorebird::RealUpdater>());
+  shorebird::Updater::ResetLaunchStateForTesting();
+
+  shorebird::AppConfig config;
+  config.release_version = "1.0.0+1";
+  config.original_libapp_paths = {
+      fml::paths::JoinPaths({temp_dir.path(), "libapp.so"})};
+  config.app_storage_dir = fml::paths::JoinPaths({temp_dir.path(), "storage"});
+  config.code_cache_dir = fml::paths::JoinPaths({temp_dir.path(), "cache"});
+  config.yaml_config = "app_id: " + app_id + "\nauto_update: false\n";
+  config.file_callbacks = {NoOpOpen, NoOpRead, NoOpSeek, NoOpClose};
+  ASSERT_TRUE(shorebird::Updater::Instance().Init(config));
+
+  Settings settings;
+  settings.assets_path =
+      fml::paths::JoinPaths({temp_dir.path(), "release_assets"});
+  RunConfiguration run_config = RunConfiguration::InferFromSettings(settings);
+  auto asset_manager = run_config.GetAssetManager();
+  ASSERT_NE(asset_manager, nullptr);
+
+  auto mapping = asset_manager->GetAsMapping("modified.txt");
+  ASSERT_NE(mapping, nullptr);
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(mapping->GetMapping()),
+                        mapping->GetSize()),
+            "patch-modified");
+}
+#endif  // SHOREBIRD_PLATFORM_SUPPORTED
 
 }  // namespace testing
 }  // namespace flutter

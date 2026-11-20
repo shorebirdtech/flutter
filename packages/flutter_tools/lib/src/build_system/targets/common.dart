@@ -562,6 +562,7 @@ abstract final class LinkSupplement {
       final String path = environment.fileSystem.path.join(inputBuildDir, name);
       final File file = environment.fileSystem.file(path);
       if (file.existsSync()) {
+        shorebirdDir.createSync(recursive: true);
         file.copySync(environment.fileSystem.path.join(shorebirdDir.path, name));
         environment.logger.printTrace('LinkSupplement: copied $name');
       } else {

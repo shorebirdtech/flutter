@@ -324,3 +324,45 @@ void sendSemanticsUpdate() {
 
 @pragma('vm:external-name', 'SemanticsUpdate')
 external void _semanticsUpdate(SemanticsUpdate update);
+
+@pragma('vm:never-inline')
+int _throwDeep(int depth) {
+  if (depth <= 1) {
+    throw StateError('dart_crash');
+  }
+  return 1 + _throwDeep(depth - 1);
+}
+
+@pragma('vm:entry-point')
+void shorebirdThrowDeepStackTrace() {
+  Timer.run(() {
+    _throwDeep(20);
+  });
+}
+
+@pragma('vm:entry-point')
+void shorebirdThrowAssetError() {
+  PlatformDispatcher.instance.sendPlatformMessage('flutter/assets', null, (ByteData? data) {
+    if (data == null) {
+      throw Exception('Unable to load asset: missing.png');
+    }
+  });
+}
+
+@pragma('vm:entry-point')
+void shorebirdThrowPluginError() {
+  PlatformDispatcher.instance.sendPlatformMessage('plugins.flutter.io/test', null, (ByteData? _) {
+    throw Exception('MissingPluginException');
+  });
+}
+
+@pragma('vm:entry-point')
+void shorebirdThrowWithOnErrorHandled() {
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    passMessage('onError:$error');
+    return true;
+  };
+  Timer.run(() {
+    throw StateError('coexist');
+  });
+}
