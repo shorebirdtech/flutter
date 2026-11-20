@@ -16,6 +16,10 @@ class LicenseChecker {
   struct Flags {
     bool treat_unmatched_comments_as_errors = false;
     std::optional<std::string> root_package_name;
+    // Shorebird: when set, also writes a JSON object mapping each package to
+    // the names of the catalog matchers that matched its licenses. Read by
+    // shorebird/sbom to give SBOM components SPDX ids.
+    std::ostream* package_licenses = nullptr;
   };
 
   static const char* kHeaderLicenseRegex;

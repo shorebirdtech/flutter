@@ -1,0 +1,37 @@
+name: zizmor
+
+# Audits Shorebird's workflows (shorebird_*.yml) with zizmor, the GitHub
+# Actions security linter. The other workflows here are upstream's, so they
+# aren't audited: a finding in one after an upstream merge isn't ours to fix.
+# Findings of medium severity or higher fail the check.
+
+on:
+  pull_request:
+    paths: [".github/**"]
+  push:
+    branches: [shorebird/dev]
+    paths: [".github/**"]
+
+permissions: {}
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          advanced-security: false
+          min-severity: medium
+          online-audits: true
+          # The action's script expands this glob in $GITHUB_WORKSPACE.
+          inputs: .github/workflows/shorebird_*.yml

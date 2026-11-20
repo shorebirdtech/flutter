@@ -4,12 +4,17 @@
 
 #include "flutter/runtime/dart_vm_initializer.h"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstdint>
+#include <string>
 
 #include "flutter/fml/logging.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/ui/ui_dart_state.h"
 #include "flutter/lib/ui/window/platform_configuration.h"
+#include "flutter/shell/common/shorebird/updater.h"
 #include "third_party/tonic/converter/dart_converter.h"
 #include "third_party/tonic/logging/dart_error.h"
 
@@ -41,8 +46,36 @@ void LogUnhandledException(Dart_Handle exception_handle,
                  << stack_trace;
 }
 
+void ReportShorebirdDartCrash(Dart_Handle exception_handle,
+                              Dart_Handle stack_trace_handle) {
+  auto& updater = flutter::shorebird::Updater::Instance();
+  if (!updater.IsCrashReportingEnabled()) {
+    return;
+  }
+  const int32_t exception_class_id = Dart_GetExceptionClassId(exception_handle);
+  std::array<uint64_t, flutter::shorebird::kMaxCrashFrames> pc_offsets;
+  const intptr_t raw_count = Dart_GetStackTracePcOffsets(
+      stack_trace_handle, pc_offsets.data(),
+      static_cast<intptr_t>(flutter::shorebird::kMaxCrashFrames));
+  const uint8_t frame_count =
+      raw_count > 0
+          ? static_cast<uint8_t>(std::min<intptr_t>(
+                raw_count,
+                static_cast<intptr_t>(flutter::shorebird::kMaxCrashFrames)))
+          : 0;
+  const uint8_t image_kind = updater.CurrentBootPatchNumber() > 0
+                                 ? flutter::shorebird::kCrashImageVmcode
+                                 : flutter::shorebird::kCrashImageRelease;
+  std::array<uint8_t, flutter::shorebird::kMaxCrashFrames> image_kinds;
+  image_kinds.fill(image_kind);
+  updater.ReportCrash(exception_class_id, /*signal=*/0, frame_count,
+                      frame_count > 0 ? image_kinds.data() : nullptr,
+                      frame_count > 0 ? pc_offsets.data() : nullptr);
+}
+
 void ReportUnhandledException(Dart_Handle exception_handle,
                               Dart_Handle stack_trace_handle) {
+  ReportShorebirdDartCrash(exception_handle, stack_trace_handle);
   // Hooks.dart will call the error handler on PlatformDispatcher if it is
   // not null. If it is null, returns false, fall into the !handled branch
   // below and log.
