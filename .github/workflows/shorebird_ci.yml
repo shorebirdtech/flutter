@@ -305,19 +305,22 @@ jobs:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     uses: ./.github/workflows/shorebird_engine_tests.yml
-    secrets: inherit
+    secrets:
+      DART_SDK_DEPLOY_KEY: ${{ secrets.DART_SDK_DEPLOY_KEY }}
 
   ios-engine-build:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     uses: ./.github/workflows/shorebird_ios_engine_build.yml
-    secrets: inherit
+    secrets:
+      DART_SDK_DEPLOY_KEY: ${{ secrets.DART_SDK_DEPLOY_KEY }}
 
   android-engine-build:
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     uses: ./.github/workflows/shorebird_android_engine_build.yml
-    secrets: inherit
+    secrets:
+      DART_SDK_DEPLOY_KEY: ${{ secrets.DART_SDK_DEPLOY_KEY }}
 
   # Aggregator required by branch protection on shorebird/dev so the rule can
   # list a single context ("ci") instead of every matrix-expanded job above.

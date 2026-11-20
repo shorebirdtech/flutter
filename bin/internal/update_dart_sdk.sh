@@ -171,6 +171,14 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     rm -rf -- "$DART_SDK_PATH_TEMP"
     exit 1
   }
+  # Shorebird: check the zip against the sha256 pinned in
+  # bin/internal/shorebird_engine.sha256sums. Upstream doesn't check the Dart
+  # SDK download; ours is checked against the Flutter commit, not the server.
+  "$FLUTTER_ROOT/bin/internal/shorebird_check_sha256.sh" "$DART_SDK_ZIP" "flutter_infra_release/flutter/$ENGINE_VERSION/$DART_ZIP_NAME" || {
+    rm -f -- "$DART_SDK_ZIP"
+    rm -rf -- "$DART_SDK_PATH_TEMP"
+    exit 1
+  }
   unzip -o -q "$DART_SDK_ZIP" -d "$DART_SDK_PATH_TEMP" || {
     >&2 echo
     >&2 echo "It appears that the downloaded file is corrupt; please try again."
