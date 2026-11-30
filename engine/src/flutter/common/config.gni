@@ -10,6 +10,9 @@ if (target_cpu == "arm" || target_cpu == "arm64") {
   import("//build/config/arm.gni")
 }
 
+# Shorebird: for shorebird_include_mixed_mode.
+import("//flutter/third_party/dart/sdk_args.gni")
+
 declare_args() {
   # The runtime mode ("debug", "profile", "release", or "jit_release")
   flutter_runtime_mode = "debug"
@@ -76,7 +79,14 @@ if ((is_android || is_ios || is_linux || is_mac || is_win) &&
   feature_defines_list += [ "SHOREBIRD_PLATFORM_SUPPORTED=1" ]
 }
 
-if (is_ios) {
+# Shorebird: engines whose Dart VM runs mixed mode load a linked patch over
+# the release's library (runtime/shorebird) instead of replacing it: every iOS
+# engine, and a macOS engine built with shorebird_include_mixed_mode (the arm64
+# release engine, so its patches need no executable memory). x64 can't run
+# mixed mode, so the x64 macOS engine loads a patch's snapshot directly.
+shorebird_use_interpreter =
+    is_ios || (is_mac && target_os == "mac" && shorebird_include_mixed_mode)
+if (shorebird_use_interpreter) {
   feature_defines_list += [ "SHOREBIRD_USE_INTERPRETER=1" ]
 }
 

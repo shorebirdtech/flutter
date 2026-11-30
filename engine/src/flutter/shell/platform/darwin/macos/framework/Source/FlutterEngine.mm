@@ -667,17 +667,22 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   }
 }
 
-- (BOOL)configureShorebird:(NSString**)patchPath {
-  NSLog(@"[shorebird] setting up non-linker shorebird");
+// The release's App.framework/App, or nil if the app has none.
+- (NSString*)shorebirdAppLibraryPath {
   NSString* bundlePath =
       [[NSBundle bundleWithURL:[NSBundle.mainBundle.privateFrameworksURL
                                    URLByAppendingPathComponent:@"App.framework"]] bundlePath];
+  return [bundlePath stringByAppendingString:@"/App"];
+}
+
+- (BOOL)configureShorebird:(NSString**)patchPath {
+  NSLog(@"[shorebird] setting up shorebird");
+  NSString* bundlePath = [self shorebirdAppLibraryPath];
   if (bundlePath == nil) {
     // Passing a null UTF8String into ShorebirdConfigArgs' std::string crashes.
     NSLog(@"[shorebird] Failed to find App.framework, not starting updater.");
     return NO;
   }
-  bundlePath = [bundlePath stringByAppendingString:@"/App"];
   NSString* assetsPath = _project.assetsPath;
   NSURL* shorebirdYamlPath = [NSURL URLWithString:@"shorebird.yaml"
                                     relativeToURL:[NSURL fileURLWithPath:assetsPath]];
@@ -850,6 +855,30 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   NSString* baseElfPath =
       [NSString pathWithComponents:@[ _project.assetsPath, @"app_elf_snapshot.so" ]];
   // A patch that fails to load is reported, and the release's own code boots.
+#if SHOREBIRD_USE_INTERPRETER
+  // This engine runs a patch in mixed mode. A linked patch carries only the
+  // code it rewrote and runs the rest out of the release's App.framework, so
+  // it is not AOT data that replaces the app: it goes to the Shell first in
+  // the app's libraries, ahead of App.framework, as ApplyPatchToSettings does
+  // on iOS. The Shell (DartSnapshot::IsolateSnapshotFromSettings) loads it,
+  // and boots the base code if it can't.
+  std::vector<std::string> shorebirdSwitches;
+  if (_embedderAPI.RunsAOTCompiledDartCode()) {
+    if (patchPath) {
+      shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") +
+                                  patchPath.UTF8String);
+      shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") +
+                                  [self shorebirdAppLibraryPath].UTF8String);
+      for (const std::string& shorebirdSwitch : shorebirdSwitches) {
+        argv.push_back(shorebirdSwitch.c_str());
+      }
+      flutterArguments.command_line_argc = static_cast<int>(argv.size());
+      flutterArguments.command_line_argv = argv.data();
+    } else {
+      [self loadAOTData:baseElfPath];
+    }
+  }
+#else
   if (_embedderAPI.RunsAOTCompiledDartCode()) {
     flutter::LoadPatchOrBase(patchPath ? patchPath.UTF8String : "", baseElfPath.UTF8String,
                              [self](const std::string& path) {
@@ -857,6 +886,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
                                return self->_aotData != nullptr;
                              });
   }
+#endif  // SHOREBIRD_USE_INTERPRETER
 
   if (_aotData) {
     flutterArguments.aot_data = _aotData;

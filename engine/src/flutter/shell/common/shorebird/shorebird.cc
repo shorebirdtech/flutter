@@ -213,7 +213,14 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
 #if SHOREBIRD_USE_INTERPRETER
   // The interpreter also executes a linked patch out of the base image, so
   // there is no booting without it.
+#if FML_OS_IOS
   SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
+#else
+  // macOS arm64: resolved once per process, as below, for the same race.
+  if (!vm_snapshot) {
+    SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
+  }
+#endif  // FML_OS_IOS
 #else
   // Resolved once per process. The base image doesn't change, and the first
   // engine's update thread reads vm_snapshot (FileCallbacksImpl::Open) while a
