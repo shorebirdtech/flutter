@@ -6,26 +6,15 @@
 #define FLUTTER_SHELL_COMMON_SHOREBIRD_UPDATER_H_
 
 #include <atomic>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace flutter {
 namespace shorebird {
-
-inline constexpr uint8_t kCrashImageRelease = 1;
-inline constexpr uint8_t kCrashImageVmcode = 2;
-inline constexpr uint8_t kCrashImageEngine = 3;
-inline constexpr size_t kMaxCrashFrames = 16;
-
-/// Extracts up to `kMaxCrashFrames` virtual PC offsets from a Dart
-/// non-symbolic stack trace (`#NN ... virt <hex>`).
-std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace);
 
 /// File callbacks for iOS patch loading.
 /// Mirrors the FileCallbacks struct from the Rust updater.
@@ -198,21 +187,6 @@ class Updater {
   /// Cheap when there is nothing to report.
   virtual void ProtectedDataAvailable() {}
 
-  /// Returns the currently running patch number, or 0 for the base release.
-  virtual uintptr_t CurrentBootPatchNumber() { return 0; }
-
-  /// Returns whether crash reporting is currently armed for this process.
-  virtual bool IsCrashReportingEnabled() { return false; }
-
-  /// Records an unhandled Dart exception or engine crash to the updater.
-  /// `image_kinds` and `pc_offsets` must have at least `frame_count` entries
-  /// when `frame_count > 0`.
-  virtual void ReportCrash(int32_t exception_class_id,
-                           uint8_t signal,
-                           uint8_t frame_count,
-                           const uint8_t* image_kinds,
-                           const uint64_t* pc_offsets) {}
-
   // Singleton access
   static Updater& Instance();
 
@@ -304,22 +278,8 @@ class RealUpdater : public Updater {
   bool ShouldAutoUpdate() override;
   void StartUpdateThread() override;
   void ProtectedDataAvailable() override;
-  uintptr_t CurrentBootPatchNumber() override;
-  bool IsCrashReportingEnabled() override;
-  void ReportCrash(int32_t exception_class_id,
-                   uint8_t signal,
-                   uint8_t frame_count,
-                   const uint8_t* image_kinds,
-                   const uint64_t* pc_offsets) override;
 };
 #endif  // SHOREBIRD_PLATFORM_SUPPORTED
-
-struct CrashReport {
-  int32_t exception_class_id = 0;
-  uint8_t signal = 0;
-  std::vector<uint8_t> image_kinds;
-  std::vector<uint64_t> pc_offsets;
-};
 
 /// Mock implementation for testing.
 /// Tracks call counts and can be queried to verify behavior.
@@ -339,13 +299,6 @@ class MockUpdater : public Updater {
   void DoReportLaunchResumed() override;
   bool ShouldAutoUpdate() override;
   void StartUpdateThread() override;
-  uintptr_t CurrentBootPatchNumber() override;
-  bool IsCrashReportingEnabled() override;
-  void ReportCrash(int32_t exception_class_id,
-                   uint8_t signal,
-                   uint8_t frame_count,
-                   const uint8_t* image_kinds,
-                   const uint64_t* pc_offsets) override;
 
   // Test accessors
   int init_count() const { return init_count_; }
@@ -356,9 +309,6 @@ class MockUpdater : public Updater {
   int launch_paused_count() const { return launch_paused_count_; }
   int launch_resumed_count() const { return launch_resumed_count_; }
   int start_update_thread_count() const { return start_update_thread_count_; }
-  const std::vector<CrashReport>& crash_reports() const {
-    return crash_reports_;
-  }
   const std::vector<std::string>& call_log() const { return call_log_; }
 
   // Last init parameters (for verification)
@@ -371,12 +321,6 @@ class MockUpdater : public Updater {
   // Test configuration
   void set_init_result(bool value) { init_result_ = value; }
   void set_should_auto_update(bool value) { should_auto_update_ = value; }
-  void set_current_boot_patch_number(uintptr_t patch_number) {
-    current_boot_patch_number_ = patch_number;
-  }
-  void set_crash_reporting_enabled(bool value) {
-    crash_reporting_enabled_ = value;
-  }
   void set_next_boot_patch_path(const std::string& path) {
     next_boot_patch_path_ = path;
   }
@@ -398,14 +342,11 @@ class MockUpdater : public Updater {
   int start_update_thread_count_ = 0;
   bool init_result_ = true;
   bool should_auto_update_ = false;
-  uintptr_t current_boot_patch_number_ = 0;
-  bool crash_reporting_enabled_ = false;
   std::string next_boot_patch_path_;
   std::string next_boot_patch_assets_dir_;
   std::string last_release_version_;
   std::string last_yaml_config_;
   AppConfig last_config_;
-  std::vector<CrashReport> crash_reports_;
   std::vector<std::string> call_log_;
 };
 
