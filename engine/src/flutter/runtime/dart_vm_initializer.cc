@@ -4,16 +4,12 @@
 
 #include "flutter/runtime/dart_vm_initializer.h"
 
-#include <array>
 #include <atomic>
-#include <string>
-#include <vector>
 
 #include "flutter/fml/logging.h"
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/ui/ui_dart_state.h"
 #include "flutter/lib/ui/window/platform_configuration.h"
-#include "flutter/shell/common/shorebird/updater.h"
 #include "third_party/tonic/converter/dart_converter.h"
 #include "third_party/tonic/logging/dart_error.h"
 
@@ -45,34 +41,8 @@ void LogUnhandledException(Dart_Handle exception_handle,
                  << stack_trace;
 }
 
-void ReportShorebirdDartCrash(Dart_Handle stack_trace_handle) {
-  auto& updater = flutter::shorebird::Updater::Instance();
-  if (!updater.IsCrashReportingEnabled()) {
-    return;
-  }
-  std::string stack_trace;
-  if (stack_trace_handle && !Dart_IsNull(stack_trace_handle)) {
-    Dart_Handle trace_str = Dart_ToString(stack_trace_handle);
-    if (!Dart_IsError(trace_str)) {
-      stack_trace = tonic::StdStringFromDart(trace_str);
-    }
-  }
-  const std::vector<uint64_t> pc_offsets =
-      flutter::shorebird::ParseVirtPcOffsets(stack_trace);
-  const uint8_t image_kind = updater.CurrentBootPatchNumber() > 0
-                                 ? flutter::shorebird::kCrashImageVmcode
-                                 : flutter::shorebird::kCrashImageRelease;
-  std::array<uint8_t, flutter::shorebird::kMaxCrashFrames> image_kinds;
-  const uint8_t frame_count = static_cast<uint8_t>(pc_offsets.size());
-  image_kinds.fill(image_kind);
-  updater.ReportCrash(/*exception_class_id=*/0, /*signal=*/0, frame_count,
-                      frame_count > 0 ? image_kinds.data() : nullptr,
-                      frame_count > 0 ? pc_offsets.data() : nullptr);
-}
-
 void ReportUnhandledException(Dart_Handle exception_handle,
                               Dart_Handle stack_trace_handle) {
-  ReportShorebirdDartCrash(stack_trace_handle);
   // Hooks.dart will call the error handler on PlatformDispatcher if it is
   // not null. If it is null, returns false, fall into the !handled branch
   // below and log.
