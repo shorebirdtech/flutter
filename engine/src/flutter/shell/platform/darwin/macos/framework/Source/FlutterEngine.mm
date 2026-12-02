@@ -672,6 +672,9 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   NSString* bundlePath =
       [[NSBundle bundleWithURL:[NSBundle.mainBundle.privateFrameworksURL
                                    URLByAppendingPathComponent:@"App.framework"]] bundlePath];
+  if (bundlePath == nil) {
+    return nil;
+  }
   return [bundlePath stringByAppendingString:@"/App"];
 }
 
