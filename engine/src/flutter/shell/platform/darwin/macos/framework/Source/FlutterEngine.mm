@@ -867,11 +867,14 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   // and boots the base code if it can't.
   std::vector<std::string> shorebirdSwitches;
   if (_embedderAPI.RunsAOTCompiledDartCode()) {
-    if (patchPath) {
+    // A patch path exists only once configureShorebird found App.framework,
+    // but check here too: a nil UTF8String would crash std::string.
+    NSString* appLibraryPath = [self shorebirdAppLibraryPath];
+    if (patchPath && appLibraryPath) {
       shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") +
                                   patchPath.UTF8String);
       shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") +
-                                  [self shorebirdAppLibraryPath].UTF8String);
+                                  appLibraryPath.UTF8String);
       for (const std::string& shorebirdSwitch : shorebirdSwitches) {
         argv.push_back(shorebirdSwitch.c_str());
       }
