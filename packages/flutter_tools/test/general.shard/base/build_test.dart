@@ -29,15 +29,10 @@ const kLinkInfoArgs = <String>[
   '--print_object_pool_keys_to=build/App.pool.link',
 ];
 
-// macOS writes no stack map order, ref order or pool keys (iOS only).
-final List<String> kMacOSLinkInfoArgs = kLinkInfoArgs
-    .where(
-      (String arg) =>
-          !arg.startsWith('--print_stack_map_order_to=') &&
-          !arg.startsWith('--print_ref_order_to=') &&
-          !arg.startsWith('--print_object_pool_keys_to='),
-    )
-    .toList();
+// macOS arm64 writes the same link files as iOS, into its own per-arch output
+// directory.
+List<String> macOSLinkInfoArgs(String linkDir) =>
+    kLinkInfoArgs.map((String arg) => arg.replaceFirst('=build/', '=$linkDir/')).toList();
 
 const _kFakeDwarf = 'fake-macho-dsym';
 
@@ -501,7 +496,8 @@ void main() {
     });
 
     // macos.dart forwards --split-debug-info into the same Apple branches, and
-    // the companion is named per-arch.
+    // the companion is named per-arch. arm64 is linked as on iOS, so it runs
+    // through aot_tools and writes its link files to its own output directory.
     testWithoutContext('builds macOS snapshot with dwarfStackTraces', () async {
       final String outputPath = fileSystem.path.join('build', 'foo');
       final String debugPath = fileSystem.path.join('foo', 'app.darwin-arm64.symbols');
@@ -513,9 +509,15 @@ void main() {
       processManager.addCommands(<FakeCommand>[
         FakeCommand(
           command: <String>[
-            genSnapshotPath,
+            ...shorebirdAotToolsGenSnapshotCommand(
+              artifacts,
+              fileSystem,
+              genSnapshotPath: genSnapshotPath,
+              linkDir: 'build/foo',
+              genSnapshotArgs: const <String>[],
+            ),
             '--deterministic',
-            ...kMacOSLinkInfoArgs,
+            ...macOSLinkInfoArgs('build/foo'),
             '--snapshot_kind=app-aot-macho-dylib',
             '--macho=build/foo/App.framework/App',
             '--macho-object=build/foo/app.o',
@@ -563,6 +565,124 @@ void main() {
 
       expect(genSnapshotExitCode, 0);
       expect(fileSystem.file(debugPath).readAsStringSync(), _kFakeDwarf);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    // Shorebird-specific: macOS x86_64 patches load their snapshot directly,
+    // so its build writes no link files and doesn't run through aot_tools.
+    testWithoutContext('builds macOS x86_64 snapshot without link files', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+      final String genSnapshotPath = artifacts.getArtifactPath(
+        Artifact.genSnapshotX64,
+        platform: TargetPlatform.darwin,
+        mode: BuildMode.release,
+      );
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            genSnapshotPath,
+            '--deterministic',
+            '--snapshot_kind=app-aot-macho-dylib',
+            '--macho=build/foo/App.framework/App',
+            '--macho-object=build/foo/app.o',
+            '--macho-min-os-version=12.0',
+            '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
+            '--macho-install-name=@rpath/App.framework/App',
+            'main.dill',
+          ],
+        ),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
+        const FakeCommand(
+          command: <String>[
+            'xcrun',
+            'dsymutil',
+            '-o',
+            'build/foo/App.framework.dSYM',
+            'build/foo/App.framework/App',
+          ],
+        ),
+        const FakeCommand(
+          command: <String>[
+            'xcrun',
+            'strip',
+            '-x',
+            'build/foo/App.framework/App',
+            '-o',
+            'build/foo/App.framework/App',
+          ],
+        ),
+      ]);
+
+      final int genSnapshotExitCode = await snapshotter.build(
+        platform: TargetPlatform.darwin,
+        buildMode: BuildMode.release,
+        mainPath: 'main.dill',
+        outputPath: outputPath,
+        cpuArch: CpuArch.x64,
+        dartObfuscation: false,
+      );
+
+      expect(genSnapshotExitCode, 0);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
+    // Shorebird-specific: only macOS release builds are patched, and only the
+    // release artifacts ship the analyze_snapshot_arm64 aot_tools needs.
+    testWithoutContext('builds macOS arm64 profile snapshot without link files', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+      final String genSnapshotPath = artifacts.getArtifactPath(
+        Artifact.genSnapshotArm64,
+        platform: TargetPlatform.darwin,
+        mode: BuildMode.profile,
+      );
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            genSnapshotPath,
+            '--deterministic',
+            '--snapshot_kind=app-aot-macho-dylib',
+            '--macho=build/foo/App.framework/App',
+            '--macho-object=build/foo/app.o',
+            '--macho-min-os-version=12.0',
+            '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
+            '--macho-install-name=@rpath/App.framework/App',
+            'main.dill',
+          ],
+        ),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
+        const FakeCommand(
+          command: <String>[
+            'xcrun',
+            'dsymutil',
+            '-o',
+            'build/foo/App.framework.dSYM',
+            'build/foo/App.framework/App',
+          ],
+        ),
+        const FakeCommand(
+          command: <String>[
+            'xcrun',
+            'strip',
+            '-x',
+            'build/foo/App.framework/App',
+            '-o',
+            'build/foo/App.framework/App',
+          ],
+        ),
+      ]);
+
+      final int genSnapshotExitCode = await snapshotter.build(
+        platform: TargetPlatform.darwin,
+        buildMode: BuildMode.profile,
+        mainPath: 'main.dill',
+        outputPath: outputPath,
+        cpuArch: CpuArch.arm64,
+        dartObfuscation: false,
+      );
+
+      expect(genSnapshotExitCode, 0);
       expect(processManager, hasNoRemainingExpectations);
     });
 

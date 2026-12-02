@@ -14,6 +14,7 @@ import 'package:flutter_tools/src/build_system/targets/macos.dart';
 import 'package:flutter_tools/src/features.dart';
 import 'package:flutter_tools/src/ios/xcodeproj.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/shorebird/shorebird_aot_tools.dart';
 import 'package:test/fake.dart';
 import 'package:unified_analytics/unified_analytics.dart';
 
@@ -23,15 +24,18 @@ import '../../../src/fake_process_manager.dart';
 import '../../../src/fakes.dart';
 import '../../../src/package_config.dart';
 
-/// Generate Shorebird link info arguments for iOS/macOS AOT builds.
-/// The [buildPath] should be the build directory path (outputDir.parent.path).
-List<String> linkInfoArgsFor(String buildPath) => <String>[
-  '--print_class_table_link_debug_info_to=$buildPath/App.class_table.json',
-  '--print_class_table_link_info_to=$buildPath/App.ct.link',
-  '--print_field_table_link_debug_info_to=$buildPath/App.field_table.json',
-  '--print_field_table_link_info_to=$buildPath/App.ft.link',
-  '--print_dispatch_table_link_debug_info_to=$buildPath/App.dispatch_table.json',
-  '--print_dispatch_table_link_info_to=$buildPath/App.dt.link',
+/// Generate Shorebird link info arguments for macOS arm64 AOT builds.
+/// The [linkDir] is the arch's own output directory.
+List<String> linkInfoArgsFor(String linkDir) => <String>[
+  '--print_class_table_link_debug_info_to=$linkDir/App.class_table.json',
+  '--print_class_table_link_info_to=$linkDir/App.ct.link',
+  '--print_field_table_link_debug_info_to=$linkDir/App.field_table.json',
+  '--print_field_table_link_info_to=$linkDir/App.ft.link',
+  '--print_dispatch_table_link_debug_info_to=$linkDir/App.dispatch_table.json',
+  '--print_dispatch_table_link_info_to=$linkDir/App.dt.link',
+  '--print_stack_map_order_to=$linkDir/App.sm.link',
+  '--print_ref_order_to=$linkDir/App.ref.link',
+  '--print_object_pool_keys_to=$linkDir/App.pool.link',
 ];
 
 void main() {
@@ -916,13 +920,21 @@ flavors:
       environment.buildDir
           .childFile('x86_64/App.framework.dSYM/Contents/Resources/DWARF/App')
           .createSync(recursive: true);
+      // What arm64's gen_snapshot writes to its own output directory.
+      environment.buildDir.childFile('arm64/App.ref.link').createSync(recursive: true);
 
       processManager.addCommands(<FakeCommand>[
         FakeCommand(
           command: <String>[
-            'Artifact.genSnapshotArm64.TargetPlatform.darwin.release',
+            ...shorebirdAotToolsGenSnapshotCommand(
+              artifacts,
+              fileSystem,
+              genSnapshotPath: 'Artifact.genSnapshotArm64.TargetPlatform.darwin.release',
+              linkDir: environment.buildDir.childDirectory('arm64').path,
+              genSnapshotArgs: const <String>[],
+            ),
             '--deterministic',
-            ...linkInfoArgsFor(environment.buildDir.path),
+            ...linkInfoArgsFor(environment.buildDir.childDirectory('arm64').path),
             '--snapshot_kind=app-aot-macho-dylib',
             '--macho=${environment.buildDir.childFile('arm64/App.framework/App').path}',
             '--macho-object=${environment.buildDir.childFile('arm64/app.o').path}',
@@ -936,7 +948,6 @@ flavors:
           command: <String>[
             'Artifact.genSnapshotX64.TargetPlatform.darwin.release',
             '--deterministic',
-            ...linkInfoArgsFor(environment.buildDir.path),
             '--snapshot_kind=app-aot-macho-dylib',
             '--macho=${environment.buildDir.childFile('x86_64/App.framework/App').path}',
             '--macho-object=${environment.buildDir.childFile('x86_64/app.o').path}',
@@ -1012,6 +1023,8 @@ flavors:
 
       await const CompileMacOSFramework().build(environment);
       expect(processManager, hasNoRemainingExpectations);
+      // arm64's link files are the release's supplement.
+      expect(fileSystem.file('build/macos/shorebird/App.ref.link'), exists);
     },
     overrides: <Type, Generator>{
       FileSystem: () => fileSystem,
