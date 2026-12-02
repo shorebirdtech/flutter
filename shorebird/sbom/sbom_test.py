@@ -234,6 +234,18 @@ class SbomTest(unittest.TestCase):
         ]
     )
 
+  def test_cargo_crates_disables_color(self):
+    # CI sets CARGO_TERM_COLOR=always, which colors the `(*)` marker so it
+    # leaks into the license field.
+    calls = []
+    original = sbom.subprocess.check_output
+    sbom.subprocess.check_output = lambda cmd, **_: calls.append(cmd) or ''
+    try:
+      sbom.cargo_crates('/x', 'aarch64-linux-android')
+    finally:
+      sbom.subprocess.check_output = original
+    self.assertIn(['--color', 'never'], [calls[0][i:i + 2] for i in range(len(calls[0]))])
+
   def test_purls(self):
     self.assertEqual(
         sbom.purl_for('git@github.com:shorebirdtech/dart-sdk.git', 'dddd'),

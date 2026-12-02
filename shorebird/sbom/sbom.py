@@ -276,6 +276,8 @@ def cargo_crates(manifest_dir, rust_target):
       'cargo',
       'tree',
       '--locked',
+      '--color',
+      'never',
       '--manifest-path',
       os.path.join(manifest_dir, 'Cargo.toml'),
       '-p',
