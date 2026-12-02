@@ -871,8 +871,7 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
     // but check here too: a nil UTF8String would crash std::string.
     NSString* appLibraryPath = [self shorebirdAppLibraryPath];
     if (patchPath && appLibraryPath) {
-      shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") +
-                                  patchPath.UTF8String);
+      shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") + patchPath.UTF8String);
       shorebirdSwitches.push_back(std::string("--aot-shared-library-name=") +
                                   appLibraryPath.UTF8String);
       for (const std::string& shorebirdSwitch : shorebirdSwitches) {
