@@ -221,9 +221,15 @@ jobs:
         run: ./out/host_profile_unopt/exe.unstripped/shorebird_unittests
         working-directory: engine/src
 
+      # Its tests commit to temporary git repos, which needs an identity.
       - name: 🧪 Run licenses_cpp tests
         run: ./out/host_profile_unopt/licenses_cpp_testrunner
         working-directory: engine/src
+        env:
+          GIT_AUTHOR_NAME: licenses_cpp test
+          GIT_AUTHOR_EMAIL: test@example.com
+          GIT_COMMITTER_NAME: licenses_cpp test
+          GIT_COMMITTER_EMAIL: test@example.com
 
       - name: 🧪 Run Shorebird shell_unittests
         run: ./out/host_profile_unopt/shell_unittests '--gtest_filter=*Shorebird*'

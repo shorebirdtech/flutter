@@ -66,6 +66,7 @@ PACKAGE_LICENSES = 'package_licenses.json'
 
 UPDATER_ACTION = '//flutter/shell/common/shorebird:build_rust_updater'
 UPDATER_DEPS_PATH = 'engine/src/flutter/third_party/updater'
+DART_DEPS_PATH = 'engine/src/flutter/third_party/dart'
 
 
 # ---------------------------------------------------------------------------
@@ -151,7 +152,8 @@ def components_for_paths(paths, deps_paths):
     subpath = ''
     if pkg_dir and pkg_dir != repo_dir:
       if not repo_dir:
-        subpath = pkg_dir
+        # The fork's own repo root is two levels above engine/src.
+        subpath = ENGINE_SRC_PREFIX + pkg_dir
       elif pkg_dir.startswith(repo_dir + '/'):
         subpath = pkg_dir[len(repo_dir) + 1:]
     key = (name, repo, subpath)
@@ -238,6 +240,12 @@ def parse_updater_args(args):
   return parsed.get('--rust-target'), parsed.get('--manifest-dir')
 
 
+def cargo_license(expr):
+  """Cargo's license field as an SPDX expression: crates still using the
+  deprecated `MIT/Apache-2.0` form mean OR."""
+  return ' OR '.join(part.strip() for part in expr.strip().split('/'))
+
+
 def parse_cargo_tree(output):
   """Crates from `cargo tree --prefix none --format '{p}|{l}'`."""
   crates = {}
@@ -257,7 +265,7 @@ def parse_cargo_tree(output):
     crates[(name, version)] = {
         'name': name,
         'version': version,
-        'license': license_expr.strip(),
+        'license': cargo_license(license_expr),
         'registry': not source,
     }
   return [crates[k] for k in sorted(crates)]
@@ -283,6 +291,29 @@ def cargo_crates(manifest_dir, rust_target):
   ],
                                    text=True)
   return parse_cargo_tree(output)
+
+
+def rustc_version():
+  """`rustc --version`'s version, e.g. 1.99.1."""
+  return subprocess.check_output(['rustc', '--version'], text=True).split()[1]
+
+
+def read_dart_version(engine_src):
+  """The Dart version the fork is based on, from its tools/VERSION (the
+  form dart-lang/sdk tags releases with: 3.14.1, 3.15.0-12.0.dev)."""
+  path = os.path.join(engine_src, 'flutter', 'third_party', 'dart', 'tools', 'VERSION')
+  if not os.path.exists(path):
+    return None
+  fields = {}
+  with open(path) as f:
+    for line in f:
+      parts = line.split()
+      if len(parts) == 2:
+        fields[parts[0]] = parts[1]
+  version = '%s.%s.%s' % (fields['MAJOR'], fields['MINOR'], fields['PATCH'])
+  if fields.get('CHANNEL') not in (None, 'stable'):
+    version += '-%s.%s.%s' % (fields['PRERELEASE'], fields['PRERELEASE_PATCH'], fields['CHANNEL'])
+  return version
 
 
 def shard_config(shard):
@@ -361,7 +392,13 @@ def collect(args):
       result['updater'] = {
           'rust_targets': sorted(rust_targets),
           'crates': [crates[k] for k in sorted(crates)],
+          # libupdater.a links Rust's standard library statically.
+          'rustc': rustc_version(),
       }
+    if any(c['package'] == 'dart' for c in result['components']):
+      dart_version = read_dart_version(engine_src)
+      if dart_version:
+        result['dart_version'] = dart_version
     with open(os.path.join(args.out, spec['id'] + '.json'), 'w') as f:
       json.dump(result, f, indent=2, sort_keys=True)
       f.write('\n')
@@ -439,8 +476,12 @@ def resolve_upstreams(repos, git_deps, deps_vars):
 
 class Emitter:
 
-  def __init__(self, engine, git_deps, package_licenses, spdx_ids, upstreams):
+  def __init__(self, engine, git_deps, package_licenses, spdx_ids, upstreams,
+               upstream_engine=None):
     self.engine = engine
+    # flutter/flutter's engine revision this fork's engine is based on, when
+    # the release recorded it (bin/internal/shorebird_upstream_engine.json).
+    self.upstream_engine = upstream_engine
     self.git_deps = git_deps
     self.package_licenses = package_licenses
     self.spdx_ids = spdx_ids
@@ -464,9 +505,17 @@ class Emitter:
     expression = license_expression(self.package_licenses.get(c['package'], []), self.spdx_ids)
     if expression:
       out['licenses'] = [{'expression': expression}]
+    ancestor = None
     if repo in self.upstreams:
       upstream, commit = self.upstreams[repo]
       ancestor = purl_for(upstream, commit, c['subpath'])
+    elif repo == DART_DEPS_PATH and c.get('dart_version') and not c['subpath']:
+      commit = c['dart_version']
+      ancestor = 'pkg:github/dart-lang/sdk@' + commit
+    elif not repo and self.upstream_engine:
+      commit = self.upstream_engine
+      ancestor = purl_for('https://github.com/flutter/flutter', commit, c['subpath'])
+    if ancestor:
       out['pedigree'] = {
           'ancestors': [{
               'type': 'library',
@@ -514,7 +563,7 @@ class Emitter:
     direct = []
     dependencies = []
     for c in collected['components']:
-      comp = self.component(c)
+      comp = self.component(dict(c, dart_version=collected.get('dart_version')))
       components[comp['bom-ref']] = comp
       direct.append(comp['bom-ref'])
     if 'updater' in collected:
@@ -522,6 +571,19 @@ class Emitter:
       components[updater['bom-ref']] = updater
       direct.append(updater['bom-ref'])
       crate_refs = []
+      rustc = collected['updater'].get('rustc')
+      if rustc:
+        std = {
+            'type': 'library',
+            'bom-ref': 'pkg:generic/rust-std@' + rustc,
+            'name': 'rust-std',
+            'version': rustc,
+            'purl': 'pkg:generic/rust-std@' + rustc,
+            'licenses': [{'expression': 'MIT OR Apache-2.0'}],
+            'externalReferences': [{'type': 'vcs', 'url': 'https://github.com/rust-lang/rust'}],
+        }
+        components[std['bom-ref']] = std
+        crate_refs.append(std['bom-ref'])
       for crate in collected['updater']['crates']:
         comp = self.crate(crate)
         components[comp['bom-ref']] = comp
@@ -573,7 +635,8 @@ class Emitter:
   def release_bom(self, artifact_boms):
     subject = {
         'type': 'framework',
-        'bom-ref': FORK_PURL + '@' + self.engine,
+        # Not the purl: the fork's own `flutter` component has that ref.
+        'bom-ref': 'release:' + self.engine,
         'name': 'Shorebird Flutter engine',
         'version': self.engine,
         'purl': FORK_PURL + '@' + self.engine,
@@ -615,6 +678,17 @@ def artifact_specs():
   return result
 
 
+def read_upstream_engine(engine):
+  """flutter/flutter's engine revision for `engine`, if the release pinned
+  it in bin/internal/shorebird_upstream_engine.json."""
+  path = os.path.join(REPO_ROOT, 'bin', 'internal', 'shorebird_upstream_engine.json')
+  if not os.path.exists(path):
+    return None
+  with open(path) as f:
+    pinned = json.load(f)
+  return pinned.get('upstreamEngine') if pinned.get('engine') == engine else None
+
+
 def write_json(path, data):
   os.makedirs(os.path.dirname(path), exist_ok=True)
   with open(path, 'w') as f:
@@ -638,7 +712,8 @@ def emit(args):
           collected[spec_id] = json.load(f)
   repos = {c['repo'] for spec in collected.values() for c in spec['components'] if c['repo']}
   upstreams = {} if args.no_upstream else resolve_upstreams(repos, git_deps, deps_vars)
-  emitter = Emitter(args.engine, git_deps, package_licenses, load_spdx_ids(), upstreams)
+  emitter = Emitter(args.engine, git_deps, package_licenses, load_spdx_ids(), upstreams,
+                    read_upstream_engine(args.engine))
   boms = []
   for dst, ids in specs:
     dst = dst.replace('$engine', args.engine)

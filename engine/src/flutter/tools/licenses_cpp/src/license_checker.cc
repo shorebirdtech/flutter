@@ -5,6 +5,7 @@
 #include "flutter/tools/licenses_cpp/src/license_checker.h"
 
 #include <unistd.h>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -217,11 +218,14 @@ void WriteJsonString(std::ostream& out, std::string_view value) {
       case '\\':
         out << "\\\\";
         break;
-      case '\n':
-        out << "\\n";
-        break;
       default:
-        out << c;
+        if (static_cast<unsigned char>(c) < 0x20) {
+          char escaped[7];
+          std::snprintf(escaped, sizeof(escaped), "\\u%04x", c);
+          out << escaped;
+        } else {
+          out << c;
+        }
     }
   }
   out << '"';

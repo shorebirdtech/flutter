@@ -219,6 +219,7 @@ class SbomTest(unittest.TestCase):
         'aho-corasick v1.1.4|Unlicense OR MIT',
         'aho-corasick v1.1.4|Unlicense OR MIT (*)',
         'bipatch v1.0.0 (https://github.com/x/bipatch#abc)|Apache-2.0 OR MIT',
+        'log-panics v2.1.0|MIT/Apache-2.0',
     ])
     self.assertEqual(
         sbom.parse_cargo_tree(output), [
@@ -228,6 +229,8 @@ class SbomTest(unittest.TestCase):
              'registry': True},
             {'name': 'bipatch', 'version': '1.0.0', 'license': 'Apache-2.0 OR MIT',
              'registry': False},
+            {'name': 'log-panics', 'version': '2.1.0', 'license': 'MIT OR Apache-2.0',
+             'registry': True},
         ]
     )
 
@@ -256,7 +259,7 @@ class SbomTest(unittest.TestCase):
         sbom.license_expression(['apache2 or mit', 'MIT'], ids), '(Apache-2.0 OR MIT) AND MIT'
     )
     self.assertEqual(
-        sbom.license_expression(['harfbuzz copying'], ids), 'LicenseRef-flutter-harfbuzz-copying'
+        sbom.license_expression(['gifencode'], ids), 'LicenseRef-flutter-gifencode'
     )
     self.assertIsNone(sbom.license_expression([], ids))
 
@@ -279,13 +282,19 @@ class SbomTest(unittest.TestCase):
             'rust_targets': ['aarch64-linux-android'],
             'crates': [{'name': 'anyhow', 'version': '1.0.104', 'license': 'MIT OR Apache-2.0',
                         'registry': True}],
+            'rustc': '1.99.1',
         },
+        'dart_version': '3.14.1',
     }
+    collected['components'].append({
+        'package': 'txt', 'repo': '', 'subpath': 'engine/src/flutter/third_party/txt'
+    })
     emitter = sbom.Emitter(
         'e1', self.git_deps, {'skia': ['bsd3_clause']}, sbom.load_spdx_ids(), {
             'engine/src/third_party/abseil-cpp':
                 ('https://github.com/abseil/abseil-cpp', 'upstream1')
-        }
+        },
+        upstream_engine='u2'
     )
     dst = 'flutter_infra_release/flutter/e1/android-arm64-release/artifacts.zip'
     bom = emitter.artifact_bom(dst, [collected])
@@ -294,9 +303,20 @@ class SbomTest(unittest.TestCase):
     by_name = {c['name']: c for c in bom['components']}
     self.assertEqual(
         sorted(by_name), [
-            'abseil-cpp', 'anyhow', 'dart', 'double-conversion', 'flutter', 'skia', 'updater',
-            'vulkan-headers'
+            'abseil-cpp', 'anyhow', 'dart', 'double-conversion', 'flutter', 'rust-std', 'skia',
+            'txt', 'updater', 'vulkan-headers'
         ]
+    )
+    self.assertEqual(
+        by_name['txt']['purl'],
+        'pkg:github/shorebirdtech/flutter@e1#engine/src/flutter/third_party/txt'
+    )
+    self.assertEqual(
+        by_name['dart']['pedigree']['ancestors'][0]['purl'], 'pkg:github/dart-lang/sdk@3.14.1'
+    )
+    self.assertNotIn('pedigree', by_name['double-conversion'])
+    self.assertEqual(
+        by_name['flutter']['pedigree']['ancestors'][0]['purl'], 'pkg:github/flutter/flutter@u2'
     )
     self.assertEqual(by_name['flutter']['purl'], 'pkg:github/shorebirdtech/flutter@e1')
     self.assertEqual(by_name['skia']['licenses'], [{'expression': 'BSD-3-Clause'}])
@@ -307,13 +327,19 @@ class SbomTest(unittest.TestCase):
     )
     deps = {d['ref']: d['dependsOn'] for d in bom['dependencies']}
     self.assertIn(by_name['updater']['bom-ref'], deps['artifact:' + dst])
-    self.assertEqual(deps[by_name['updater']['bom-ref']], ['pkg:cargo/anyhow@1.0.104'])
+    self.assertEqual(
+        deps[by_name['updater']['bom-ref']],
+        ['pkg:cargo/anyhow@1.0.104', 'pkg:generic/rust-std@1.99.1']
+    )
     refs = [c['bom-ref'] for c in bom['components']]
     self.assertEqual(len(refs), len(set(refs)))
 
     release = emitter.release_bom([bom])
     release_deps = {d['ref']: d['dependsOn'] for d in release['dependencies']}
-    self.assertEqual(release_deps['pkg:github/shorebirdtech/flutter@e1'], ['artifact:' + dst])
+    self.assertEqual(release_deps['release:e1'], ['artifact:' + dst])
+    release_refs = [c['bom-ref'] for c in release['components']]
+    self.assertEqual(len(release_refs), len(set(release_refs)))
+    self.assertNotIn('release:e1', release_refs)
     self.assertNotEqual(release['serialNumber'], bom['serialNumber'])
 
 
