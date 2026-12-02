@@ -627,6 +627,65 @@ void main() {
       expect(processManager, hasNoRemainingExpectations);
     });
 
+    // Shorebird-specific: only macOS release builds are patched, and only the
+    // release artifacts ship the analyze_snapshot_arm64 aot_tools needs.
+    testWithoutContext('builds macOS arm64 profile snapshot without link files', () async {
+      final String outputPath = fileSystem.path.join('build', 'foo');
+      final String genSnapshotPath = artifacts.getArtifactPath(
+        Artifact.genSnapshotArm64,
+        platform: TargetPlatform.darwin,
+        mode: BuildMode.profile,
+      );
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: <String>[
+            genSnapshotPath,
+            '--deterministic',
+            '--snapshot_kind=app-aot-macho-dylib',
+            '--macho=build/foo/App.framework/App',
+            '--macho-object=build/foo/app.o',
+            '--macho-min-os-version=12.0',
+            '--macho-rpath=@executable_path/Frameworks,@loader_path/Frameworks',
+            '--macho-install-name=@rpath/App.framework/App',
+            'main.dill',
+          ],
+        ),
+        kWhichSysctlCommand,
+        kx64CheckCommand,
+        const FakeCommand(
+          command: <String>[
+            'xcrun',
+            'dsymutil',
+            '-o',
+            'build/foo/App.framework.dSYM',
+            'build/foo/App.framework/App',
+          ],
+        ),
+        const FakeCommand(
+          command: <String>[
+            'xcrun',
+            'strip',
+            '-x',
+            'build/foo/App.framework/App',
+            '-o',
+            'build/foo/App.framework/App',
+          ],
+        ),
+      ]);
+
+      final int genSnapshotExitCode = await snapshotter.build(
+        platform: TargetPlatform.darwin,
+        buildMode: BuildMode.profile,
+        mainPath: 'main.dill',
+        outputPath: outputPath,
+        cpuArch: CpuArch.arm64,
+        dartObfuscation: false,
+      );
+
+      expect(genSnapshotExitCode, 0);
+      expect(processManager, hasNoRemainingExpectations);
+    });
+
     // The argv `shorebird release ios --obfuscate` produces. Forwarding --strip
     // to gen_snapshot here would leave dsymutil no DWARF to work from, and the
     // companion would ship empty.

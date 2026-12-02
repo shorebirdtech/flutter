@@ -21,7 +21,7 @@ const _kCacheArtifactName = 'shorebird_aot_tools';
 ///
 /// Registered once for iOS and once for macOS ([developmentArtifact]), so
 /// either build fetches it. Both share one cache directory and stamp, so it
-/// downloads once.
+/// downloads once ([updateInner] skips a fetch the other already made).
 class ShorebirdAotTools extends CachedArtifact {
   ShorebirdAotTools(
     Cache cache, {
@@ -57,10 +57,23 @@ class ShorebirdAotTools extends CachedArtifact {
     FileSystem fileSystem,
     OperatingSystemUtils operatingSystemUtils,
   ) async {
+    // The iOS and macOS registrations share this directory, and the cache
+    // checks both before updating either, so the second finds it fetched.
+    if (cache.getStampFor(stampName) == version && isUpToDateInner(fileSystem)) {
+      return;
+    }
     final Uri url = Uri.parse('${cache.storageBaseUrl}/shorebird/$version/$kShorebirdAotToolsDill');
     await artifactUpdater.downloadFile(displayName, url, location);
   }
 }
+
+/// The aot_tools artifacts the cache registers: one for iOS builds and one
+/// for macOS builds, which both run aot_tools.
+List<ShorebirdAotTools> shorebirdAotToolsArtifacts(Cache cache, {required Platform platform}) =>
+    <ShorebirdAotTools>[
+      ShorebirdAotTools(cache, platform: platform),
+      ShorebirdAotTools(cache, platform: platform, developmentArtifact: DevelopmentArtifact.macOS),
+    ];
 
 /// What `dart` runs as aot_tools: the cached aot-tools.dill, or for a local
 /// engine, aot_tools' source in that engine's tree (as the shorebird CLI

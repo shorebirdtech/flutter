@@ -97,19 +97,30 @@ void main() {
       expect(await artifact.isUpToDate(fileSystem), isTrue);
     });
 
-    testWithoutContext('downloads for iOS and macOS builds', () {
+    testWithoutContext('is registered for iOS and macOS builds', () {
       expect(
-        ShorebirdAotTools(cache, platform: FakePlatform()).developmentArtifact,
-        DevelopmentArtifact.iOS,
-      );
-      expect(
-        ShorebirdAotTools(
+        shorebirdAotToolsArtifacts(
           cache,
           platform: FakePlatform(),
-          developmentArtifact: DevelopmentArtifact.macOS,
-        ).developmentArtifact,
-        DevelopmentArtifact.macOS,
+        ).map((ShorebirdAotTools artifact) => artifact.developmentArtifact),
+        <DevelopmentArtifact>[DevelopmentArtifact.iOS, DevelopmentArtifact.macOS],
       );
+    });
+
+    testWithoutContext('the second registration reuses the first download', () async {
+      final artifactUpdater = _FakeArtifactUpdater();
+      final List<ShorebirdAotTools> artifacts = shorebirdAotToolsArtifacts(
+        cache,
+        platform: FakePlatform(operatingSystem: 'macos'),
+      );
+      for (final artifact in artifacts) {
+        await artifact.updateInner(artifactUpdater, fileSystem, FakeOperatingSystemUtils());
+        // What the download and CachedArtifact.update leave behind.
+        artifact.location.childFile(kShorebirdAotToolsDill).createSync(recursive: true);
+        cache.setStampFor(artifact.stampName, artifact.version!);
+      }
+
+      expect(artifactUpdater.downloaded, hasLength(1));
     });
 
     testUsingContext('is never needed off macOS', () async {

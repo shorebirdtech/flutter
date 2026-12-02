@@ -53,10 +53,7 @@ class FlutterCache extends Cache {
     }
     registerArtifact(FontSubsetArtifacts(this, platform: platform));
     // Shorebird-specific.
-    registerArtifact(ShorebirdAotTools(this, platform: platform));
-    registerArtifact(
-      ShorebirdAotTools(this, platform: platform, developmentArtifact: DevelopmentArtifact.macOS),
-    );
+    shorebirdAotToolsArtifacts(this, platform: platform).forEach(registerArtifact);
     registerArtifact(
       PubDependencies(
         logger: logger,

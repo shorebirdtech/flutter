@@ -151,10 +151,14 @@ class AOTSnapshotter {
 
     // Shorebird links patches into the release on iOS and on macOS arm64,
     // whose release engines run patches through the interpreter. macOS x86_64
-    // patches load their snapshot directly, so need no link files.
+    // patches load their snapshot directly, so need no link files. Only macOS
+    // release builds are patched, and only the release artifacts ship the
+    // analyze_snapshot_arm64 aot_tools needs.
     final bool usesLinker =
         platform == TargetPlatform.ios ||
-        (platform == TargetPlatform.darwin && cpuArch == CpuArch.arm64);
+        (platform == TargetPlatform.darwin &&
+            cpuArch == CpuArch.arm64 &&
+            buildMode == BuildMode.release);
     // iOS builds one architecture and keeps its link files beside the
     // per-arch output. macOS builds each architecture at once into its own
     // output directory, so each writes its link files there rather than
