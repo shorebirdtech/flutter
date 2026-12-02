@@ -55,6 +55,9 @@ class FlutterCache extends Cache {
     // Shorebird-specific.
     registerArtifact(ShorebirdAotTools(this, platform: platform));
     registerArtifact(
+      ShorebirdAotTools(this, platform: platform, developmentArtifact: DevelopmentArtifact.macOS),
+    );
+    registerArtifact(
       PubDependencies(
         logger: logger,
         // flutter root and pub must be lazily initialized to avoid accessing

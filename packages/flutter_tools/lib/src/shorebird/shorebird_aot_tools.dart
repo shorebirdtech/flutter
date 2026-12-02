@@ -14,13 +14,20 @@ const kShorebirdAotToolsDill = 'aot-tools.dill';
 
 const _kCacheArtifactName = 'shorebird_aot_tools';
 
-/// Downloads aot_tools for the engine revision, for iOS AOT builds.
+/// Downloads aot_tools for the engine revision, for iOS and macOS AOT builds.
 ///
 /// The engine CI already publishes it to `shorebird/<engine>/aot-tools.dill`,
 /// where the shorebird CLI downloads it from.
+///
+/// Registered once for iOS and once for macOS ([developmentArtifact]), so
+/// either build fetches it. Both share one cache directory and stamp, so it
+/// downloads once.
 class ShorebirdAotTools extends CachedArtifact {
-  ShorebirdAotTools(Cache cache, {required this._platform})
-    : super(_kCacheArtifactName, cache, DevelopmentArtifact.iOS);
+  ShorebirdAotTools(
+    Cache cache, {
+    required this._platform,
+    DevelopmentArtifact developmentArtifact = DevelopmentArtifact.iOS,
+  }) : super(_kCacheArtifactName, cache, developmentArtifact);
 
   final Platform _platform;
 
@@ -29,8 +36,8 @@ class ShorebirdAotTools extends CachedArtifact {
 
   @override
   Future<bool> isUpToDate(FileSystem fileSystem) async {
-    // Only macOS builds for iOS, and a local engine runs aot_tools from its
-    // source tree.
+    // Only macOS builds for iOS and macOS, and a local engine runs aot_tools
+    // from its source tree.
     if (!_platform.isMacOS || context.get<Artifacts>()?.localEngineInfo != null) {
       return true;
     }

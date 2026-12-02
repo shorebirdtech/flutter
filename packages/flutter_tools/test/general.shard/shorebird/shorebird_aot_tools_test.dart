@@ -97,6 +97,21 @@ void main() {
       expect(await artifact.isUpToDate(fileSystem), isTrue);
     });
 
+    testWithoutContext('downloads for iOS and macOS builds', () {
+      expect(
+        ShorebirdAotTools(cache, platform: FakePlatform()).developmentArtifact,
+        DevelopmentArtifact.iOS,
+      );
+      expect(
+        ShorebirdAotTools(
+          cache,
+          platform: FakePlatform(),
+          developmentArtifact: DevelopmentArtifact.macOS,
+        ).developmentArtifact,
+        DevelopmentArtifact.macOS,
+      );
+    });
+
     testUsingContext('is never needed off macOS', () async {
       final artifact = ShorebirdAotTools(cache, platform: FakePlatform());
       expect(await artifact.isUpToDate(fileSystem), isTrue);
