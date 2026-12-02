@@ -73,10 +73,13 @@ static fml::RefPtr<const DartSnapshot> ResolveBaseVMSnapshot(
     const Settings& settings) {
   // If you are crashing here, you probably are running Shorebird in a Debug
   // config, where the AOT snapshot won't be linked into the process, and thus
-  // lookups will fail.  Change your Scheme to Release to fix:
+  // lookups will fail.  Build in Release to fix (on iOS, set the Xcode
+  // Scheme to Release):
   // https://github.com/flutter/flutter/wiki/Debugging-the-engine#debugging-ios-builds-with-xcode
   auto snapshot = DartSnapshot::VMSnapshotFromSettings(settings);
-  FML_CHECK(snapshot) << "XCode Scheme must be set to Release to use Shorebird";
+  FML_CHECK(snapshot)
+      << "Shorebird found no AOT snapshot in App.framework: build in Release "
+         "(on iOS, set the Xcode Scheme to Release)";
   return snapshot;
 }
 
@@ -213,7 +216,14 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
 #if SHOREBIRD_USE_INTERPRETER
   // The interpreter also executes a linked patch out of the base image, so
   // there is no booting without it.
+#if FML_OS_IOS
   SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
+#else
+  // macOS arm64: resolved once per process, as below, for the same race.
+  if (!vm_snapshot) {
+    SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
+  }
+#endif  // FML_OS_IOS
 #else
   // Resolved once per process. The base image doesn't change, and the first
   // engine's update thread reads vm_snapshot (FileCallbacksImpl::Open) while a

@@ -171,6 +171,10 @@
       {
         "type": "builder",
         "builds": ["mac_host_engine/ci/mac_release_arm64", "mac_host_engine/ci/mac_release_framework_arm64"],
+        "gn_args": {
+          "add": ["--gn-arg=shorebird_include_mixed_mode=true"],
+          "why": "Shorebird: the arm64 macOS release engine runs patches in mixed mode (interpreted and AOT code), as iOS does, so they need no executable memory. Its gen_snapshot and analyze_snapshot build and read code for it."
+        },
         "ninja_targets": {
           "add": ["flutter/lib/snapshot:generate_snapshot_bins"],
           "why": "What this shard's artifacts, composes or later steps need that upstream's build doesn't list."
