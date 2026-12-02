@@ -1,0 +1,48 @@
+# Tests shorebird/sbom, which _build_engine runs to write the CycloneDX SBOMs
+# published beside the engine artifacts built into apps. Also checks that the
+# SBOM specs in shorebird/ci name real artifacts and that the matcher-to-SPDX
+# table names real licenses_cpp matchers.
+name: shorebird_sbom
+
+on:
+  pull_request:
+    paths:
+      - shorebird/sbom/**
+      - shorebird/ci/**
+      - engine/src/flutter/tools/licenses_cpp/data/licenses/**
+      - DEPS
+      - .github/workflows/shorebird_sbom.yml
+  push:
+    branches:
+      - shorebird/dev
+    paths:
+      - shorebird/sbom/**
+      - shorebird/ci/**
+      - engine/src/flutter/tools/licenses_cpp/data/licenses/**
+      - DEPS
+      - .github/workflows/shorebird_sbom.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            DEPS
+            shorebird
+            engine/src/flutter/tools/licenses_cpp/data
+            engine/src/flutter/shell/platform/android
+            engine/src/flutter/shell/platform/common/client_wrapper
+            engine/src/flutter/shell/platform/windows/client_wrapper
+            engine/src/flutter/lib/ui
+            engine/src/flutter/sky/packages/sky_engine
+          persist-credentials: false
+
+      - name: 🧪 Test shorebird/sbom
+        run: python3 shorebird/sbom/sbom_test.py

@@ -207,9 +207,10 @@ jobs:
       # shorebird_unittests covers shell/common/shorebird, runtime/shorebird
       # and the Rust updater. flutter_linux_sources adds the Linux embedder's
       # Shorebird code (fl_shorebird.cc, fl_engine.cc), and shell_unittests
-      # holds the Shell's Shorebird boot-flow tests.
+      # holds the Shell's Shorebird boot-flow tests. licenses_cpp_testrunner
+      # covers Shorebird's --package_licenses_path (shorebird/sbom).
       - name: 🔨 Build
-        run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests flutter/shell/platform/linux:flutter_linux_sources
+        run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests flutter/shell/platform/linux:flutter_linux_sources flutter/tools/licenses_cpp:licenses_cpp_testrunner
         working-directory: engine/src
 
       # From exe.unstripped/, where run_tests.py (the release's engine tests)
@@ -218,6 +219,10 @@ jobs:
       # its SwiftShader setup looks for the Vulkan ICD beside the binary.
       - name: 🧪 Run shorebird_unittests
         run: ./out/host_profile_unopt/exe.unstripped/shorebird_unittests
+        working-directory: engine/src
+
+      - name: 🧪 Run licenses_cpp tests
+        run: ./out/host_profile_unopt/licenses_cpp_testrunner
         working-directory: engine/src
 
       - name: 🧪 Run Shorebird shell_unittests
