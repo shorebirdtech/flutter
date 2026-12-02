@@ -1005,3 +1005,40 @@ TEST_F(LicenseCheckerTest, OverrideRootPackageName) {
 Copyright Test
 )output");
 }
+
+// Shorebird: --package_licenses_path, read by shorebird/sbom.
+TEST_F(LicenseCheckerTest, WritesPackageLicenses) {
+  absl::StatusOr<fs::path> temp_path = MakeTempDir();
+  ASSERT_TRUE(temp_path.ok());
+
+  absl::StatusOr<Data> data = MakeTestData();
+  ASSERT_TRUE(data.ok());
+
+  fs::current_path(*temp_path);
+  ASSERT_EQ(std::system("mkdir -p third_party/foobar"), 0);
+  ASSERT_TRUE(WriteFile(kHeader, *temp_path / "main.cc").ok());
+  ASSERT_TRUE(
+      WriteFile(kHeader, *temp_path / "third_party" / "foobar" / "foo.cc")
+          .ok());
+  ASSERT_TRUE(
+      WriteFile(kLicense, *temp_path / "third_party" / "foobar" / "LICENSE")
+          .ok());
+  Repo repo;
+  repo.Add("main.cc");
+  repo.Add("third_party/foobar/foo.cc");
+  repo.Add("third_party/foobar/LICENSE");
+  ASSERT_TRUE(repo.Commit().ok());
+
+  std::stringstream package_licenses;
+  LicenseChecker::Flags flags = {.package_licenses = &package_licenses};
+  std::stringstream ss;
+  std::vector<absl::Status> errors =
+      LicenseChecker::Run(temp_path->string(), ss, *data, flags);
+  EXPECT_EQ(errors.size(), 0u);
+
+  EXPECT_EQ(package_licenses.str(), R"output({
+  "engine": ["header"],
+  "foobar": ["header", "test"]
+}
+)output");
+}

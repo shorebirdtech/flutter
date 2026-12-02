@@ -5,6 +5,7 @@
 #include "flutter/tools/licenses_cpp/src/license_checker.h"
 
 #include <unistd.h>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,7 @@
 #include "flutter/tools/licenses_cpp/src/filter.h"
 #include "flutter/tools/licenses_cpp/src/mmap_file.h"
 #include "third_party/abseil-cpp/absl/container/btree_map.h"
+#include "third_party/abseil-cpp/absl/container/btree_set.h"
 #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
 #include "third_party/abseil-cpp/absl/log/log.h"
 #include "third_party/abseil-cpp/absl/log/vlog_is_on.h"
@@ -205,9 +207,38 @@ Package GetPackage(const Data& data,
   return result;
 }
 
+// Shorebird: writes `value` as a JSON string.
+void WriteJsonString(std::ostream& out, std::string_view value) {
+  out << '"';
+  for (char c : value) {
+    switch (c) {
+      case '"':
+        out << "\\\"";
+        break;
+      case '\\':
+        out << "\\\\";
+        break;
+      default:
+        if (static_cast<unsigned char>(c) < 0x20) {
+          char escaped[7];
+          std::snprintf(escaped, sizeof(escaped), "\\u%04x", c);
+          out << escaped;
+        } else {
+          out << c;
+        }
+    }
+  }
+  out << '"';
+}
+
 class LicenseMap {
  public:
-  void Add(std::string_view package, std::string_view license) {
+  void Add(std::string_view package,
+           std::string_view license,
+           std::string_view matcher = "") {
+    if (!matcher.empty()) {
+      package_matchers_[std::string(package)].emplace(std::string(matcher));
+    }
     auto package_emplace_result =
         map_.try_emplace(license, absl::flat_hash_set<std::string>());
     absl::flat_hash_set<std::string>& comment_set =
@@ -225,8 +256,29 @@ class LicenseMap {
     }
   }
 
+  // Shorebird: {"<package>": ["<matcher>", ...], ...}, sorted.
+  void WritePackageLicenses(std::ostream& out) {
+    out << "{";
+    bool first_package = true;
+    for (const auto& [package, matchers] : package_matchers_) {
+      out << (first_package ? "\n  " : ",\n  ");
+      first_package = false;
+      WriteJsonString(out, package);
+      out << ": [";
+      bool first_matcher = true;
+      for (const std::string& matcher : matchers) {
+        out << (first_matcher ? "" : ", ");
+        first_matcher = false;
+        WriteJsonString(out, matcher);
+      }
+      out << "]";
+    }
+    out << "\n}\n";
+  }
+
  private:
   absl::btree_map<std::string, absl::flat_hash_set<std::string>> map_;
+  absl::btree_map<std::string, absl::btree_set<std::string>> package_matchers_;
   absl::flat_hash_set<std::string> license_files_;
 };
 
@@ -255,7 +307,8 @@ absl::Status MatchLicenseFile(const fs::path& path,
 
     if (matches.ok()) {
       for (const Catalog::Match& match : matches.value()) {
-        license_map->Add(package.name, match.GetMatchedText());
+        license_map->Add(package.name, match.GetMatchedText(),
+                         match.GetMatcher());
         VLOG(1) << "OK: " << path << " : " << match.GetMatcher();
       }
     } else {
@@ -300,7 +353,8 @@ bool ProcessSourceCode(const fs::path& relative_path,
       if (matches.ok()) {
         did_find_copyright = true;
         for (const Catalog::Match& match : matches.value()) {
-          license_map->Add(package.name, match.GetMatchedText());
+          license_map->Add(package.name, match.GetMatchedText(),
+                           match.GetMatcher());
           VLOG(1) << "OK: " << relative_path.lexically_normal() << " : "
                   << match.GetMatcher();
         }
@@ -379,7 +433,7 @@ bool ProcessNotices(const fs::path& relative_path,
     if (matches.ok()) {
       for (const Catalog::Match& match : matches.value()) {
         for (std::string_view project : projects) {
-          license_map->Add(project, match.GetMatchedText());
+          license_map->Add(project, match.GetMatchedText(), match.GetMatcher());
         }
         VLOG(1) << "OK: " << relative_path.lexically_normal() << " : "
                 << match.GetMatcher();
@@ -593,6 +647,9 @@ std::vector<absl::Status> LicenseChecker::Run(
   }
 
   state.license_map.Write(licenses);
+  if (flags.package_licenses != nullptr) {
+    state.license_map.WritePackageLicenses(*flags.package_licenses);
+  }
   if (!VLOG_IS_ON(1) && IsStdoutTerminal()) {
     PrintProgress(count++, git_repos.size());
     std::cout << std::endl;
@@ -650,6 +707,9 @@ int LicenseChecker::FileRun(std::string_view working_dir,
   }
 
   state.license_map.Write(licenses);
+  if (flags.package_licenses != nullptr) {
+    state.license_map.WritePackageLicenses(*flags.package_licenses);
+  }
   for (const absl::Status& status : state.errors) {
     std::cerr << status << "\n";
   }

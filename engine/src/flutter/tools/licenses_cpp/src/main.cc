@@ -41,6 +41,11 @@ ABSL_FLAG(std::optional<std::string>,
           root_package,
           std::nullopt,
           "Name of the root package.");
+ABSL_FLAG(std::optional<std::string>,
+          package_licenses_path,
+          std::nullopt,
+          "Shorebird: path to write each package's matched license names to, "
+          "as JSON.");
 
 namespace {
 int Run(std::string_view working_dir,
@@ -103,6 +108,18 @@ int main(int argc, char** argv) {
     flags.treat_unmatched_comments_as_errors =
         absl::GetFlag(FLAGS_treat_unmatched_comments_as_errors);
     flags.root_package_name = absl::GetFlag(FLAGS_root_package);
+    std::ofstream package_licenses;
+    std::optional<std::string> package_licenses_path =
+        absl::GetFlag(FLAGS_package_licenses_path);
+    if (package_licenses_path.has_value()) {
+      package_licenses.open(package_licenses_path.value());
+      if (!package_licenses.good()) {
+        std::cerr << "Unable to write to '" << package_licenses_path.value()
+                  << "'.";
+        return 1;
+      }
+      flags.package_licenses = &package_licenses;
+    }
     if (input.has_value()) {
       if (include_filter.has_value()) {
         std::cerr << "`--input_filter` not supported with `--input`"
