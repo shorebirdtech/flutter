@@ -24,6 +24,9 @@ on:
   # PRs run this through shorebird_ci.yml, so the required `ci` check waits
   # on it; its `changes` job holds the path filter for PRs.
   workflow_call:
+    secrets:
+      DART_SDK_DEPLOY_KEY:
+        required: false
   push:
     branches:
       - shorebird/dev
