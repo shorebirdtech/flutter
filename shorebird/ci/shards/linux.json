@@ -219,7 +219,7 @@
         "type": "builder",
         "builds": ["linux_host_engine/ci/host_release"],
         "ninja_targets": {
-          "add": ["dart_sdk", "flutter/tools/font_subset"],
+          "add": ["dart_sdk", "flutter/tools/font_subset", "flutter/tools/licenses_cpp"],
           "why": "What this shard's artifacts, composes or later steps need that upstream's build doesn't list."
         }
       },
@@ -240,6 +240,7 @@
         "command": "mkdir -p out/ci/host_release/aot_tools && out/ci/host_release/dart-sdk/bin/dart pub get --offline --directory=flutter/third_party/dart/pkg/aot_tools && out/ci/host_release/dart-sdk/bin/dart compile kernel flutter/third_party/dart/pkg/aot_tools/bin/aot_tools.dart -o out/ci/host_release/aot_tools/aot-tools.dill"
       }
     ],
+    "sbom_licenses": {"out_dir": "ci/host_release"},
     "sbom": [
       {
         "id": "flutter-patched-sdk-product",

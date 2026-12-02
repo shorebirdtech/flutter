@@ -60,6 +60,10 @@ FOLLOWED_TYPES = {
     'copy',
 }
 
+# What collect names licenses_cpp's --package_licenses_path output (the
+# shard with `sbom_licenses` writes it); _build_engine passes it to emit.
+PACKAGE_LICENSES = 'package_licenses.json'
+
 UPDATER_ACTION = '//flutter/shell/common/shorebird:build_rust_updater'
 UPDATER_DEPS_PATH = 'engine/src/flutter/third_party/updater'
 
@@ -281,18 +285,51 @@ def cargo_crates(manifest_dir, rust_target):
   return parse_cargo_tree(output)
 
 
-def shard_specs(shard):
+def shard_config(shard):
   platform, name = shard.split('/', 1)
   with open(os.path.join(CI_DIR, 'shards', platform + '.json')) as f:
-    return json.load(f)[name].get('sbom', [])
+    return json.load(f)[name]
+
+
+def exe(path):
+  return path + '.exe' if sys.platform == 'win32' else path
+
+
+def run_licenses_cpp(engine_src, out_dir, out):
+  """Runs licenses_cpp as ci/licenses_cpp.sh does, with Shorebird's
+  --package_licenses_path, and writes PACKAGE_LICENSES into `out`."""
+  output = os.path.join(out, PACKAGE_LICENSES)
+  with tempfile.TemporaryDirectory() as tmp:
+    result = subprocess.run([
+        exe(os.path.join(engine_src, 'out', out_dir, 'licenses_cpp')),
+        '--working_dir',
+        engine_src,
+        '--data_dir',
+        os.path.join(engine_src, 'flutter', 'tools', 'licenses_cpp', 'data'),
+        '--licenses_path',
+        os.path.join(tmp, 'LICENSE'),
+        '--root_package',
+        ROOT_PACKAGE,
+        '--package_licenses_path',
+        output,
+    ])
+  # licenses_cpp exits 1 when a file has no license it recognizes (upstream's
+  # CI gate, which the fork doesn't run). It still writes what it matched.
+  if not os.path.exists(output) or os.path.getsize(output) == 0:
+    raise SystemExit('sbom: licenses_cpp (exit %d) wrote no %s' % (result.returncode, output))
+  if result.returncode != 0:
+    print('sbom: licenses_cpp exited %d; using what it matched' % result.returncode)
 
 
 def collect(args):
   engine_src = os.path.abspath(args.engine_src)
   deps_paths, _ = read_deps(os.path.join(engine_src, '..', '..', 'DEPS'))
-  gn = args.gn or os.path.join(engine_src, 'flutter', 'third_party', 'gn', 'gn')
+  gn = args.gn or exe(os.path.join(engine_src, 'flutter', 'third_party', 'gn', 'gn'))
   os.makedirs(args.out, exist_ok=True)
-  for spec in shard_specs(args.shard):
+  config = shard_config(args.shard)
+  if 'sbom_licenses' in config:
+    run_licenses_cpp(engine_src, config['sbom_licenses']['out_dir'], args.out)
+  for spec in config.get('sbom', []):
     paths = set(spec.get('paths', []))
     # Each path in `paths` names a directory: give it a file so package_of
     # places the directory itself.
