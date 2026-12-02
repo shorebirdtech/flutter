@@ -149,29 +149,39 @@ class AOTSnapshotter {
     final Directory outputDir = _fileSystem.directory(outputPath);
     outputDir.createSync(recursive: true);
 
-    // Currently we only use the linker on iOS, but we will eventually split out
-    // the concept of "optimizes patch snapshot" from "uses linker" and probably
-    // only uses the linker on iOS, but optimize patch snapshots everywhere.
-    // TODO(eseidel): TargetPlatform.darwin doesn't use the linker.
-    final bool usesLinker = platform == TargetPlatform.ios || platform == TargetPlatform.darwin;
+    // Shorebird links patches into the release on iOS and on macOS arm64,
+    // whose release engines run patches through the interpreter. macOS x86_64
+    // patches load their snapshot directly, so need no link files. Only macOS
+    // release builds are patched, and only the release artifacts ship the
+    // analyze_snapshot_arm64 aot_tools needs.
+    final bool usesLinker =
+        platform == TargetPlatform.ios ||
+        (platform == TargetPlatform.darwin &&
+            cpuArch == CpuArch.arm64 &&
+            buildMode == BuildMode.release);
+    // iOS builds one architecture and keeps its link files beside the
+    // per-arch output. macOS builds each architecture at once into its own
+    // output directory, so each writes its link files there rather than
+    // racing on one shared file.
+    final String linkDir = platform == TargetPlatform.darwin
+        ? outputDir.path
+        : outputDir.parent.path;
+    String linkFile(String name) => _fileSystem.path.join(linkDir, name);
     final dumpLinkInfoArgs = <String>[
       // Shorebird dumps the class table information during snapshot compilation which is later used during linking.
-      '--print_class_table_link_debug_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.class_table.json')}',
-      '--print_class_table_link_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.ct.link')}',
-      '--print_field_table_link_debug_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.field_table.json')}',
-      '--print_field_table_link_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.ft.link')}',
-      '--print_dispatch_table_link_debug_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.dispatch_table.json')}',
-      '--print_dispatch_table_link_info_to=${_fileSystem.path.join(outputDir.parent.path, 'App.dt.link')}',
+      '--print_class_table_link_debug_info_to=${linkFile('App.class_table.json')}',
+      '--print_class_table_link_info_to=${linkFile('App.ct.link')}',
+      '--print_field_table_link_debug_info_to=${linkFile('App.field_table.json')}',
+      '--print_field_table_link_info_to=${linkFile('App.ft.link')}',
+      '--print_dispatch_table_link_debug_info_to=${linkFile('App.dispatch_table.json')}',
+      '--print_dispatch_table_link_info_to=${linkFile('App.dt.link')}',
       // A patch built against this release lays its stack maps (App.sm.link),
       // its snapshot objects (App.ref.link) and its object pool
       // (App.pool.link) out in this release's order, so what it shares with
-      // the release stays byte-identical. iOS only: macOS patches aren't
-      // linked, and its per-arch builds would race on the one file.
-      if (platform == TargetPlatform.ios) ...<String>[
-        '--print_stack_map_order_to=${_fileSystem.path.join(outputDir.parent.path, 'App.sm.link')}',
-        '--print_ref_order_to=${_fileSystem.path.join(outputDir.parent.path, 'App.ref.link')}',
-        '--print_object_pool_keys_to=${_fileSystem.path.join(outputDir.parent.path, 'App.pool.link')}',
-      ],
+      // the release stays byte-identical.
+      '--print_stack_map_order_to=${linkFile('App.sm.link')}',
+      '--print_ref_order_to=${linkFile('App.ref.link')}',
+      '--print_object_pool_keys_to=${linkFile('App.pool.link')}',
     ];
 
     final genSnapshotArgs = <String>[
@@ -305,9 +315,10 @@ class AOTSnapshotter {
       snapshotType: snapshotType,
       additionalArgs: genSnapshotArgs,
       cpuArch: cpuArch,
-      // Shorebird-specific: aot_tools builds iOS snapshots, so they get what
-      // the Shorebird linker needs however the build was started.
-      shorebirdLinkDir: platform == TargetPlatform.ios ? outputDir.parent.path : null,
+      // Shorebird-specific: aot_tools builds the snapshots Shorebird links
+      // patches into, so they get what the linker needs however the build was
+      // started.
+      shorebirdLinkDir: usesLinker ? linkDir : null,
     );
     if (genSnapshotExitCode != 0) {
       _logger.printError('Dart snapshot generator failed with exit code $genSnapshotExitCode');
