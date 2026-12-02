@@ -21,6 +21,9 @@ def main():
   parser.add_argument('--dst', type=str, required=True)
   parser.add_argument('--x64-path', type=str)
   parser.add_argument('--arm64-path', type=str)
+  # Shorebird: the universal analyze_snapshot for arm64 targets, which aot_tools
+  # finds next to gen_snapshot_arm64 to build a release patches link into.
+  parser.add_argument('--analyze-snapshot-arm64-path', type=str)
   parser.add_argument('--zip', action='store_true', default=False)
 
   args = parser.parse_args()
@@ -43,6 +46,12 @@ def main():
       arm64_path = os.path.join(buildroot_dir, args.arm64_path)
     generate_gen_snapshot(arm64_path, os.path.join(dst, 'gen_snapshot_arm64'))
 
+  if args.analyze_snapshot_arm64_path:
+    analyze_snapshot_path = args.analyze_snapshot_arm64_path
+    if not os.path.isabs(analyze_snapshot_path):
+      analyze_snapshot_path = os.path.join(buildroot_dir, analyze_snapshot_path)
+    generate_gen_snapshot(analyze_snapshot_path, os.path.join(dst, 'analyze_snapshot_arm64'))
+
   if args.zip:
     zip_archive(dst)
 
@@ -53,7 +62,10 @@ def embed_codesign_configuration(config_path, contents):
 
 
 def zip_archive(dst):
-  snapshot_filepath = ['gen_snapshot_arm64', 'gen_snapshot_x64']
+  snapshot_filepath = [
+      name for name in ['gen_snapshot_arm64', 'gen_snapshot_x64', 'analyze_snapshot_arm64']
+      if os.path.isfile(os.path.join(dst, name))
+  ]
 
   embed_codesign_configuration(os.path.join(dst, 'entitlements.txt'), snapshot_filepath)
 

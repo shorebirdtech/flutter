@@ -32,6 +32,7 @@
     "flags": ["--zip"],
     "path_args": {
       "--arm64-path": "ci/mac_release_arm64/universal/gen_snapshot_arm64",
+      "--analyze-snapshot-arm64-path": "ci/mac_release_arm64/analyze_snapshot_arm64",
       "--x64-path": "ci/host_release/universal/gen_snapshot_x64"
     },
     "dst": "release/snapshot",

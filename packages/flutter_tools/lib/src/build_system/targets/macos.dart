@@ -354,9 +354,14 @@ class CompileMacOSFramework extends Target {
       skipMissingInputs: true,
     );
 
+    // Only arm64 is linked (see AOTSnapshotter.build), and it wrote its link
+    // files to its own output directory. A build without arm64 has none.
     await LinkSupplement.create(
       environment,
-      inputBuildDir: buildOutputPath,
+      inputBuildDir: environment.fileSystem.path.join(
+        buildOutputPath,
+        CpuArch.arm64.darwinArchName,
+      ),
       outputBuildDir: getMacOSBuildDirectory(),
     );
   }
