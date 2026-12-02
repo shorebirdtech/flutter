@@ -12,7 +12,6 @@ if (target_cpu == "arm" || target_cpu == "arm64") {
 
 # Shorebird: for shorebird_include_mixed_mode.
 import("//flutter/third_party/dart/sdk_args.gni")
-
 declare_args() {
   # The runtime mode ("debug", "profile", "release", or "jit_release")
   flutter_runtime_mode = "debug"
