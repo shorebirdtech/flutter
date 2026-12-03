@@ -165,7 +165,7 @@
       {
         "type": "gn_ninja",
         "gn_args": ["--runtime-mode=release", "--mac-cpu=arm64"],
-        "ninja_targets": ["dart_sdk"],
+        "ninja_targets": ["dart_sdk", "flutter/build/archives:dart_sdk_archive"],
         "out_dir": "host_release_arm64"
       },
       {
@@ -196,7 +196,7 @@
       }
     ],
     "artifacts": [
-      {"src": "host_release_arm64/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-arm64.zip", "zip": true, "content_hash": true},
+      {"src": "host_release_arm64/zip_archives/dart-sdk-darwin-arm64.zip", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-arm64.zip", "content_hash": true},
       {"src": "ci/mac_release_arm64/zip_archives/darwin-arm64-release/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-release/artifacts.zip"},
       {"src": "ci/mac_release_arm64/zip_archives/darwin-arm64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-arm64/font-subset.zip"},
       {"src": "ci/mac_release_arm64/analyze_snapshot_arm64", "dst": "shorebird/$engine/analyze-snapshot-macos-arm64"}
@@ -207,7 +207,7 @@
       {
         "type": "gn_ninja",
         "gn_args": ["--runtime-mode=release", "--mac-cpu=x64"],
-        "ninja_targets": ["dart_sdk"],
+        "ninja_targets": ["dart_sdk", "flutter/build/archives:dart_sdk_archive"],
         "out_dir": "host_release"
       },
       {
@@ -238,7 +238,7 @@
       }
     ],
     "artifacts": [
-      {"src": "host_release/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-x64.zip", "zip": true, "content_hash": true},
+      {"src": "host_release/zip_archives/dart-sdk-darwin-x64.zip", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-x64.zip", "content_hash": true},
       {"src": "ci/host_release/zip_archives/darwin-x64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64/font-subset.zip"},
       {"src": "ci/host_release/engine_stamp.json", "dst": "flutter_infra_release/flutter/$engine/engine_stamp.json"},
       {"src": "ci/host_release/analyze_snapshot_x64", "dst": "shorebird/$engine/analyze-snapshot-macos-x64"}
