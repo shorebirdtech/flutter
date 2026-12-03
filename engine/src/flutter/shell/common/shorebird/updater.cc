@@ -185,19 +185,16 @@ void Updater::ReportLaunchSuccess() {
     }
   }
 
-  // Outside the guard above: a patch that failed to load already claimed it
-  // from TryLoadPatch, and the base-code boot reaching here is the launch
-  // that most needs a replacement patch. See the class comment.
+  // Outside the guard above, for a launch that never paused. Usually a no-op:
+  // the pause started the thread. See the class comment.
   MaybeStartUpdateThread();
 }
 
 void Updater::MaybeStartUpdateThread() {
-  // Two paths reach here and they do not share an invariant. After a
-  // successful boot the success report has gone to the updater, so an
-  // install can no longer retire the patch we booted and the patch check
-  // names it. After a failed patch load the failure report claimed the
-  // guard in ReportLaunchSuccess, nothing is recorded as booted, and the
-  // process is running base code. See the class comment.
+  // Reached from the launch pause (the Shell is built), and as a fallback
+  // from the outcome reports. The launch start has been reported by then,
+  // so the updater knows the running patch: the patch check names it, and an
+  // install keeps it. See the class comment.
   // We do not support synchronous updates on launch;
   // users can implement custom check-for-updates using
   // package:shorebird_code_push.
@@ -205,6 +202,11 @@ void Updater::MaybeStartUpdateThread() {
   // Normal for a build that never configured the updater: Android only calls
   // ConfigureShorebird in release mode, and iOS skips it when the bundle has
   // no shorebird.yaml. Also covers an Init that failed.
+  // Never before the launch start, which tells the updater the running
+  // patch: checked here so the rule holds for every caller.
+  if (!launch_started_.load()) {
+    return;
+  }
   // Checked before the guard below so an engine that never configured cannot
   // claim it on behalf of one that did.
   if (!initialized_.load()) {
@@ -248,21 +250,22 @@ void Updater::ReportRunFailure() {
 }
 
 void Updater::ReportLaunchPaused() {
-  // Already claimed: return without waiting on another engine's report.
-  if (launch_paused_.load()) {
-    return;
+  // Already claimed: nothing to forward, but the thread may still need its
+  // start (see below).
+  if (!launch_paused_.load()) {
+    std::lock_guard<std::mutex> lock(launch_report_mutex_);
+    bool expected = false;
+    // A launch already reported (a patch that failed to load) has nothing
+    // armed.
+    if (launch_paused_.compare_exchange_strong(expected, true) &&
+        !launch_completed_.load()) {
+      DoReportLaunchPaused(loaded_patch_number_.load());
+    }
   }
-  std::lock_guard<std::mutex> lock(launch_report_mutex_);
-  bool expected = false;
-  if (!launch_paused_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  // A launch already reported (a patch that failed to load) has nothing
-  // armed.
-  if (launch_completed_.load()) {
-    return;
-  }
-  DoReportLaunchPaused(loaded_patch_number_.load());
+  // The Shell is built and the breadcrumb is cleared: start the update
+  // thread, so an engine built and never run still checks for updates.
+  // MaybeStartUpdateThread waits for the launch start.
+  MaybeStartUpdateThread();
 }
 
 void Updater::ReportLaunchResumed() {

@@ -117,32 +117,22 @@ struct AppConfig {
 ///
 /// ## Update thread
 ///
-/// `ReportLaunchSuccess` is also what starts the background update thread
-/// (when `Init` succeeded and auto-update is enabled). The thread must not
-/// run while a boot is in progress:
-/// - The patch check it sends reports the running patch, which the Rust
-///   updater only learns at `ReportLaunchStart`. A check sent before that
-///   omits `current_patch_number`, and the server cannot attribute the
-///   device to a patch.
-/// - An install that completes during a first boot retires the patch being
-///   booted (the Rust lifecycle only protects the last successfully booted
-///   patch) and mislabels the boot breadcrumb. After `ReportLaunchSuccess`
-///   the booted patch is the last booted patch, and installs are safe.
+/// The update thread starts when the launch pauses: the first Shell is built,
+/// after `ReportLaunchStart` recorded the running patch (so the patch check
+/// names it) and once the boot breadcrumb is cleared. An engine that is built
+/// and never run (add-to-app) still checks for updates and rollbacks. An
+/// install while the patch's first boot is in progress keeps that patch: the
+/// updater never retires the patch it was told is running (updater#454).
 ///
-/// A failed `Engine::Run` starts the thread too (`ReportRunFailure`): the
-/// failure clears the breadcrumb and marks the patch bad, so no boot is in
-/// progress, and a process whose first engine failed to run may still run
-/// another engine, or run native code for a long time, and must still get
-/// a fixed patch.
+/// `ReportLaunchSuccess` and a failed `Engine::Run` (`ReportRunFailure`) also
+/// try to start it, for a launch that never paused. A patch that fails to load
+/// reports launch failure from `TryLoadPatch`, before any Shell exists, and
+/// claims the shared report guard; the pause that follows forwards nothing,
+/// but still starts the thread, since the base-code boot is the launch that
+/// most needs a replacement patch.
 ///
-/// The start carries its own once-per-process guard rather than riding on
-/// the success report's. A patch that fails to load reports launch failure
-/// from `TryLoadPatch`, before any Shell exists, and that claims the
-/// shared report guard. The base-code boot that follows still reports
-/// success, and that launch is precisely the one that needs a replacement
-/// patch. That failure report does not start the thread, because the
-/// boot is still in progress at that point, which the bullets above rule
-/// out.
+/// The start carries its own once-per-process guard, and never runs before
+/// the launch start is reported.
 ///
 /// Tests can call `ResetLaunchStateForTesting()` to re-enable the guards.
 class Updater {
@@ -202,7 +192,8 @@ class Updater {
 
   /// The Shell is built. Clears the boot breadcrumb without promoting the
   /// patch, so an engine that is built and never run doesn't leave it armed.
-  /// Once per process; nothing once the outcome is reported.
+  /// Once per process; nothing once the outcome is reported. Then starts the
+  /// update thread, once the launch start has been reported.
   void ReportLaunchPaused();
 
   /// An engine is about to launch its root isolate. Arms the boot breadcrumb
@@ -262,7 +253,8 @@ class Updater {
 
  private:
   // Starts the update thread at most once per process, if the updater is
-  // configured and auto-update is on. Called from `ReportLaunchSuccess`.
+  // configured and auto-update is on. Called from `ReportLaunchPaused`,
+  // `ReportLaunchSuccess` and `ReportRunFailure`.
   void MaybeStartUpdateThread();
 
   static std::unique_ptr<Updater> instance_;
