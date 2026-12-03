@@ -25,12 +25,20 @@ if (-not (Test-Path $pins)) {
 }
 
 # sha256sum lines: "<hash>  <path>", or "<hash> *<path>" in binary mode.
+# A malformed line fails the check: a bad pin stops the download.
 $expected = $null
+$lineNumber = 0
 foreach ($line in Get-Content $pins) {
-    $fields = $line -split '\s+', 2
-    if ($fields.Count -eq 2 -and ($fields[1] -eq $StoragePath -or $fields[1] -eq "*$StoragePath")) {
-        $expected = $fields[0].ToLowerInvariant()
-        break
+    $lineNumber++
+    if ($line -match '^\s*$') {
+        continue
+    }
+    if ($line -cnotmatch '^([0-9a-f]{64}) [ *](\S.*)$') {
+        throw "Line $lineNumber of bin/internal/shorebird_engine.sha256sums is not a sha256sum line."
+    }
+    $path = $Matches[2]
+    if (-not $expected -and ($path -eq $StoragePath)) {
+        $expected = $Matches[1]
     }
 }
 if (-not $expected) {

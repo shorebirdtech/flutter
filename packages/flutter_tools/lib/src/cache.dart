@@ -33,7 +33,7 @@ import 'base/utils.dart' show getElapsedAsSeconds, getSizeAsPlatformMB;
 import 'convert.dart';
 import 'features.dart';
 import 'shorebird/artifact_download_trace.dart';
-import 'shorebird/shorebird_checksums.dart';
+import 'shorebird/shorebird_checksums.dart'; // Shorebird: pinned download sha256s.
 
 const kShorebirdStorageUrl = 'https://download.shorebird.dev';
 const kFlutterRootEnvironmentVariableName =

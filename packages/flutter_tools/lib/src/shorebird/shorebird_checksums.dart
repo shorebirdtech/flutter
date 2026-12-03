@@ -71,7 +71,9 @@ class ShorebirdPinnedChecksums {
     for (final baseUrl in baseUrls) {
       final base = baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
       if (urlString.startsWith(base)) {
-        final String? digest = _sha256ByPath[urlString.substring(base.length)];
+        // A base URL given with a trailing slash leaves a doubled one.
+        final String path = urlString.substring(base.length).replaceFirst(RegExp('^/+'), '');
+        final String? digest = _sha256ByPath[path];
         if (digest != null) {
           return digest;
         }

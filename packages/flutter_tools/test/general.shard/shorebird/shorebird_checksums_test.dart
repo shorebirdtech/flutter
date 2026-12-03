@@ -27,7 +27,7 @@ void main() {
       final Map<String, String> sums = ShorebirdPinnedChecksums.parse(
         '$_kSha256OfEmpty  $_kPath\n'
         '\n'
-        '$_kOtherSha256 *shorebird/abc123/aot-tools.dill\n',
+        '$_kOtherSha256 *shorebird/abc123/aot-tools.dill\r\n',
       );
       expect(sums, <String, String>{
         _kPath: _kSha256OfEmpty,
@@ -68,6 +68,10 @@ void main() {
         pins.sha256For(Uri.parse('$mirror$_kPath'), <String>[_kBase, mirror]),
         _kSha256OfEmpty,
       );
+      const realm = '$_kBase/flutter_archives_v2';
+      expect(pins.sha256For(Uri.parse('$realm/$_kPath'), <String>[realm]), _kSha256OfEmpty);
+      // FLUTTER_STORAGE_BASE_URL given with a trailing slash.
+      expect(pins.sha256For(Uri.parse('$_kBase//$_kPath'), <String>['$_kBase/']), _kSha256OfEmpty);
       expect(pins.sha256For(Uri.parse('$_kBase/other.zip'), <String>[_kBase]), isNull);
       expect(pins.sha256For(Uri.parse('https://elsewhere/$_kPath'), <String>[_kBase]), isNull);
     });

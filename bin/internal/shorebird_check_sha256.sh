@@ -23,8 +23,22 @@ if [ ! -f "$PINS" ]; then
   exit 0
 fi
 
-# sha256sum lines: "<hash>  <path>", or "<hash> *<path>" in binary mode.
-EXPECTED="$(awk -v p="$STORAGE_PATH" '$2 == p || $2 == "*" p { print $1; exit }' "$PINS")"
+# sha256sum lines: "<hash>  <path>", or "<hash> *<path>" in binary mode. A
+# malformed line fails the check (exit 2): a bad pin stops the download. A
+# checkout made by Windows git may have CRLF line endings.
+EXPECTED="$(awk -v p="$STORAGE_PATH" '
+  { sub(/\r$/, "") }
+  NF == 0 { next }
+  # No regex intervals ({64}): mawk, the default awk on some Linux, lacks them.
+  NF != 2 || length($1) != 64 || $1 ~ /[^0-9a-f]/ { bad = NR; exit }
+  ($2 == p || $2 == "*" p) && found == "" { found = $1 }
+  END {
+    if (bad) { print "malformed line " bad > "/dev/stderr"; exit 2 }
+    print found
+  }' "$PINS")" || {
+  >&2 echo "bin/internal/shorebird_engine.sha256sums is malformed."
+  exit 1
+}
 if [ -z "$EXPECTED" ]; then
   exit 0
 fi
