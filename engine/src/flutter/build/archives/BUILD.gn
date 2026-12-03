@@ -267,6 +267,7 @@ if (build_engine_artifacts && flutter_prebuilt_dart_sdk) {
     deps = [
       ":dart_sdk_entitlement_config",
       ":dart_sdk_without_entitlement_config",
+      "//flutter/build/dart:dart_sdk",
     ]
     if (dart_dynamic_modules) {
       output = "dart-sdk-$full_target_platform_name-ddm.zip"
@@ -275,7 +276,9 @@ if (build_engine_artifacts && flutter_prebuilt_dart_sdk) {
     }
     files = [
       {
-        source = prebuilt_dart_sdk
+        # The dart_sdk copy, not prebuilt_dart_sdk itself: a dep_type gcs
+        # prebuilt also holds gclient's download, which the copy excludes.
+        source = "$root_out_dir/dart-sdk"
         destination = "dart-sdk"
       },
     ]

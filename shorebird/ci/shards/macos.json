@@ -165,7 +165,7 @@
       {
         "type": "gn_ninja",
         "gn_args": ["--runtime-mode=release", "--mac-cpu=arm64"],
-        "ninja_targets": ["dart_sdk", "flutter/build/archives:dart_sdk_archive"],
+        "ninja_targets": ["flutter/build/archives:dart_sdk_archive"],
         "out_dir": "host_release_arm64"
       },
       {
@@ -207,7 +207,7 @@
       {
         "type": "gn_ninja",
         "gn_args": ["--runtime-mode=release", "--mac-cpu=x64"],
-        "ninja_targets": ["dart_sdk", "flutter/build/archives:dart_sdk_archive"],
+        "ninja_targets": ["flutter/build/archives:dart_sdk_archive"],
         "out_dir": "host_release"
       },
       {
