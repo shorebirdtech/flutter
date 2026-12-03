@@ -339,6 +339,52 @@ TEST_F(UpdaterTest, PausedAndResumedAfterFailedPatchLoadForwardNothing) {
   EXPECT_EQ(mock_->start_update_thread_count(), 1);
 }
 
+// Every launch report names the patch ConfigureShorebird handed out when the
+// launch started, even if a later engine is configured with another.
+TEST_F(UpdaterTest, LaunchReportsNameThePatchLatchedAtStart) {
+  Updater::SetConfiguredPatchNumber(3);
+  Updater::Instance().ReportLaunchStart();
+  EXPECT_EQ(Updater::LoadedPatchNumber(), 3u);
+
+  // A second engine is configured after an install of patch 4.
+  Updater::SetConfiguredPatchNumber(4);
+  Updater::Instance().ReportLaunchPaused();
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+
+  EXPECT_EQ(mock_->reported_patch_numbers(), std::vector<size_t>({3, 3, 3, 3}));
+}
+
+// A patch that fails to load is reported failed under its own number.
+TEST_F(UpdaterTest, FailedPatchLoadNamesThePatch) {
+  Updater::SetConfiguredPatchNumber(2);
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchFailure();
+
+  EXPECT_EQ(mock_->reported_patch_numbers(), std::vector<size_t>({2, 2}));
+}
+
+// The base release's launch reports name patch 0.
+TEST_F(UpdaterTest, BaseReleaseLaunchReportsNameNoPatch) {
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+
+  EXPECT_EQ(mock_->reported_patch_numbers(), std::vector<size_t>({0, 0, 0, 0}));
+}
+
+// ResetLaunchStateForTesting forgets the configured and latched patch.
+TEST_F(UpdaterTest, ResetLaunchStateForgetsPatchNumbers) {
+  Updater::SetConfiguredPatchNumber(5);
+  Updater::Instance().ReportLaunchStart();
+  Updater::ResetLaunchStateForTesting();
+
+  EXPECT_EQ(Updater::LoadedPatchNumber(), 0u);
+  Updater::Instance().ReportLaunchStart();
+  EXPECT_EQ(Updater::LoadedPatchNumber(), 0u);
+}
+
 // Add-to-app: every engine reports success, but the process gets one update
 // thread, not one per engine.
 TEST_F(UpdaterTest, MultipleEnginesStartOneUpdateThread) {

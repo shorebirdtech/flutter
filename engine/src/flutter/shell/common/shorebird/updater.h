@@ -105,6 +105,16 @@ struct AppConfig {
 ///    promoted to "current" by the second engine's `ReportLaunchStart`,
 ///    even though that engine is still running the old snapshot.
 ///
+/// ## Patch numbers
+///
+/// Every launch report names the patch the engine loaded: the number the
+/// updater gave with the patch path in `ConfigureShorebird`
+/// (`NextBootPatchPath`), or 0 for the base release. The first
+/// `ReportLaunchStart` latches it for the process, and every later report
+/// passes the same number, so the updater acts only on that patch even if its
+/// next boot patch has moved on since (an install in another process, a
+/// second add-to-app engine configured after an install).
+///
 /// ## Update thread
 ///
 /// `ReportLaunchSuccess` is also what starts the background update thread
@@ -164,6 +174,19 @@ class Updater {
   /// on next run.
   /// @return Path to patched assets directory, or empty string if none
   virtual std::string NextBootPatchAssetsDir() = 0;
+
+  /// The number of the patch that will boot on next run, 0 for none. Read
+  /// with `NextBootPatchPath` to know which patch the path is.
+  virtual size_t NextBootPatchNumber() = 0;
+
+  /// Records the patch `ConfigureShorebird` handed the engine (0: the base
+  /// release). The first `ReportLaunchStart` latches the latest one, and every
+  /// launch report names it. See the class comment.
+  static void SetConfiguredPatchNumber(size_t patch_number);
+
+  /// The patch the launch reports name: latched at the first
+  /// `ReportLaunchStart`, 0 before it and for the base release.
+  static size_t LoadedPatchNumber();
 
   // Boot lifecycle methods. The reports themselves run at most once per
   // process, and later calls are silently ignored. `ReportLaunchSuccess`
@@ -228,13 +251,14 @@ class Updater {
  protected:
   Updater() = default;
 
-  // Subclass hooks — called by the public guarded methods above.
+  // Subclass hooks — called by the public guarded methods above, with the
+  // patch the engine loaded (0: the base release).
   virtual bool DoInit(const AppConfig& config) = 0;
-  virtual void DoReportLaunchStart() = 0;
-  virtual void DoReportLaunchSuccess() = 0;
-  virtual void DoReportLaunchFailure() = 0;
-  virtual void DoReportLaunchPaused() = 0;
-  virtual void DoReportLaunchResumed() = 0;
+  virtual void DoReportLaunchStart(size_t patch_number) = 0;
+  virtual void DoReportLaunchSuccess(size_t patch_number) = 0;
+  virtual void DoReportLaunchFailure(size_t patch_number) = 0;
+  virtual void DoReportLaunchPaused(size_t patch_number) = 0;
+  virtual void DoReportLaunchResumed(size_t patch_number) = 0;
 
  private:
   // Starts the update thread at most once per process, if the updater is
@@ -262,6 +286,10 @@ class Updater {
   // Separate from the launch guards above: a reported failure must not stop
   // a later successful boot from starting the thread. See the class comment.
   static std::atomic<bool> update_thread_started_;
+  // The patch the latest ConfigureShorebird handed the engine, and the one
+  // the first ReportLaunchStart latched from it. 0: the base release.
+  static std::atomic<size_t> configured_patch_number_;
+  static std::atomic<size_t> loaded_patch_number_;
 };
 
 /// No-op implementation for unsupported platforms.
@@ -275,11 +303,12 @@ class NoOpUpdater : public Updater {
   void ValidateNextBootPatch() override {}
   std::string NextBootPatchPath() override { return ""; }
   std::string NextBootPatchAssetsDir() override { return ""; }
-  void DoReportLaunchStart() override {}
-  void DoReportLaunchSuccess() override {}
-  void DoReportLaunchFailure() override {}
-  void DoReportLaunchPaused() override {}
-  void DoReportLaunchResumed() override {}
+  size_t NextBootPatchNumber() override { return 0; }
+  void DoReportLaunchStart(size_t) override {}
+  void DoReportLaunchSuccess(size_t) override {}
+  void DoReportLaunchFailure(size_t) override {}
+  void DoReportLaunchPaused(size_t) override {}
+  void DoReportLaunchResumed(size_t) override {}
   bool ShouldAutoUpdate() override { return false; }
   void StartUpdateThread() override {}
 };
@@ -296,11 +325,12 @@ class RealUpdater : public Updater {
   void ValidateNextBootPatch() override;
   std::string NextBootPatchPath() override;
   std::string NextBootPatchAssetsDir() override;
-  void DoReportLaunchStart() override;
-  void DoReportLaunchSuccess() override;
-  void DoReportLaunchFailure() override;
-  void DoReportLaunchPaused() override;
-  void DoReportLaunchResumed() override;
+  size_t NextBootPatchNumber() override;
+  void DoReportLaunchStart(size_t patch_number) override;
+  void DoReportLaunchSuccess(size_t patch_number) override;
+  void DoReportLaunchFailure(size_t patch_number) override;
+  void DoReportLaunchPaused(size_t patch_number) override;
+  void DoReportLaunchResumed(size_t patch_number) override;
   bool ShouldAutoUpdate() override;
   void StartUpdateThread() override;
   void ProtectedDataAvailable() override;
@@ -332,11 +362,12 @@ class MockUpdater : public Updater {
   void ValidateNextBootPatch() override;
   std::string NextBootPatchPath() override;
   std::string NextBootPatchAssetsDir() override;
-  void DoReportLaunchStart() override;
-  void DoReportLaunchSuccess() override;
-  void DoReportLaunchFailure() override;
-  void DoReportLaunchPaused() override;
-  void DoReportLaunchResumed() override;
+  size_t NextBootPatchNumber() override;
+  void DoReportLaunchStart(size_t patch_number) override;
+  void DoReportLaunchSuccess(size_t patch_number) override;
+  void DoReportLaunchFailure(size_t patch_number) override;
+  void DoReportLaunchPaused(size_t patch_number) override;
+  void DoReportLaunchResumed(size_t patch_number) override;
   bool ShouldAutoUpdate() override;
   void StartUpdateThread() override;
   uintptr_t CurrentBootPatchNumber() override;
@@ -360,6 +391,10 @@ class MockUpdater : public Updater {
     return crash_reports_;
   }
   const std::vector<std::string>& call_log() const { return call_log_; }
+  /// The patch number each launch report passed, in call order.
+  const std::vector<size_t>& reported_patch_numbers() const {
+    return reported_patch_numbers_;
+  }
 
   // Last init parameters (for verification)
   const std::string& last_release_version() const {
@@ -383,6 +418,14 @@ class MockUpdater : public Updater {
   void set_next_boot_patch_assets_dir(const std::string& dir) {
     next_boot_patch_assets_dir_ = dir;
   }
+  void set_next_boot_patch_number(size_t number) {
+    next_boot_patch_number_ = number;
+  }
+  /// Each NextBootPatchNumber call returns the next of these, then the
+  /// number above once they run out: the state changing between reads.
+  void set_next_boot_patch_numbers(std::vector<size_t> numbers) {
+    next_boot_patch_numbers_ = std::move(numbers);
+  }
 
   // Reset all counters and logs
   void Reset();
@@ -402,6 +445,9 @@ class MockUpdater : public Updater {
   bool crash_reporting_enabled_ = false;
   std::string next_boot_patch_path_;
   std::string next_boot_patch_assets_dir_;
+  size_t next_boot_patch_number_ = 0;
+  std::vector<size_t> next_boot_patch_numbers_;
+  std::vector<size_t> reported_patch_numbers_;
   std::string last_release_version_;
   std::string last_yaml_config_;
   AppConfig last_config_;

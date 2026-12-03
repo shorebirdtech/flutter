@@ -97,6 +97,8 @@ std::atomic<bool> Updater::launch_paused_{false};
 std::atomic<bool> Updater::launch_resumed_{false};
 std::atomic<bool> Updater::initialized_{false};
 std::atomic<bool> Updater::update_thread_started_{false};
+std::atomic<size_t> Updater::configured_patch_number_{0};
+std::atomic<size_t> Updater::loaded_patch_number_{0};
 
 Updater& Updater::Instance() {
   std::lock_guard<std::mutex> lock(instance_mutex_);
@@ -127,6 +129,16 @@ void Updater::ResetLaunchStateForTesting() {
   launch_resumed_.store(false);
   initialized_.store(false);
   update_thread_started_.store(false);
+  configured_patch_number_.store(0);
+  loaded_patch_number_.store(0);
+}
+
+void Updater::SetConfiguredPatchNumber(size_t patch_number) {
+  configured_patch_number_.store(patch_number);
+}
+
+size_t Updater::LoadedPatchNumber() {
+  return loaded_patch_number_.load();
 }
 
 bool Updater::Init(const AppConfig& config) {
@@ -155,7 +167,10 @@ void Updater::ReportLaunchStart() {
   if (!launch_started_.compare_exchange_strong(expected, true)) {
     return;
   }
-  DoReportLaunchStart();
+  // The patch this launch loaded: the one the latest ConfigureShorebird
+  // handed out. Every later report names it.
+  loaded_patch_number_.store(configured_patch_number_.load());
+  DoReportLaunchStart(loaded_patch_number_.load());
 }
 
 void Updater::ReportLaunchSuccess() {
@@ -166,7 +181,7 @@ void Updater::ReportLaunchSuccess() {
     std::lock_guard<std::mutex> lock(launch_report_mutex_);
     bool expected = false;
     if (launch_completed_.compare_exchange_strong(expected, true)) {
-      DoReportLaunchSuccess();
+      DoReportLaunchSuccess(loaded_patch_number_.load());
     }
   }
 
@@ -221,7 +236,7 @@ void Updater::ReportLaunchFailure() {
   if (!launch_completed_.compare_exchange_strong(expected, true)) {
     return;
   }
-  DoReportLaunchFailure();
+  DoReportLaunchFailure(loaded_patch_number_.load());
 }
 
 void Updater::ReportRunFailure() {
@@ -247,7 +262,7 @@ void Updater::ReportLaunchPaused() {
   if (launch_completed_.load()) {
     return;
   }
-  DoReportLaunchPaused();
+  DoReportLaunchPaused(loaded_patch_number_.load());
 }
 
 void Updater::ReportLaunchResumed() {
@@ -265,7 +280,7 @@ void Updater::ReportLaunchResumed() {
   if (launch_completed_.load()) {
     return;
   }
-  DoReportLaunchResumed();
+  DoReportLaunchResumed(loaded_patch_number_.load());
 }
 
 #if SHOREBIRD_PLATFORM_SUPPORTED
@@ -327,24 +342,28 @@ std::string RealUpdater::NextBootPatchAssetsDir() {
   return path;
 }
 
-void RealUpdater::DoReportLaunchStart() {
-  shorebird_report_launch_start();
+size_t RealUpdater::NextBootPatchNumber() {
+  return shorebird_next_boot_patch_number();
 }
 
-void RealUpdater::DoReportLaunchSuccess() {
-  shorebird_report_launch_success();
+void RealUpdater::DoReportLaunchStart(size_t patch_number) {
+  shorebird_report_launch_start_for_patch(patch_number);
 }
 
-void RealUpdater::DoReportLaunchFailure() {
-  shorebird_report_launch_failure();
+void RealUpdater::DoReportLaunchSuccess(size_t patch_number) {
+  shorebird_report_launch_success_for_patch(patch_number);
 }
 
-void RealUpdater::DoReportLaunchPaused() {
-  shorebird_report_launch_paused();
+void RealUpdater::DoReportLaunchFailure(size_t patch_number) {
+  shorebird_report_launch_failure_for_patch(patch_number);
 }
 
-void RealUpdater::DoReportLaunchResumed() {
-  shorebird_report_launch_resumed();
+void RealUpdater::DoReportLaunchPaused(size_t patch_number) {
+  shorebird_report_launch_paused_for_patch(patch_number);
+}
+
+void RealUpdater::DoReportLaunchResumed(size_t patch_number) {
+  shorebird_report_launch_resumed_for_patch(patch_number);
 }
 
 bool RealUpdater::ShouldAutoUpdate() {
@@ -407,28 +426,43 @@ std::string MockUpdater::NextBootPatchAssetsDir() {
   return next_boot_patch_assets_dir_;
 }
 
-void MockUpdater::DoReportLaunchStart() {
+size_t MockUpdater::NextBootPatchNumber() {
+  call_log_.push_back("NextBootPatchNumber");
+  if (!next_boot_patch_numbers_.empty()) {
+    size_t number = next_boot_patch_numbers_.front();
+    next_boot_patch_numbers_.erase(next_boot_patch_numbers_.begin());
+    return number;
+  }
+  return next_boot_patch_number_;
+}
+
+void MockUpdater::DoReportLaunchStart(size_t patch_number) {
   launch_start_count_++;
+  reported_patch_numbers_.push_back(patch_number);
   call_log_.push_back("ReportLaunchStart");
 }
 
-void MockUpdater::DoReportLaunchSuccess() {
+void MockUpdater::DoReportLaunchSuccess(size_t patch_number) {
   launch_success_count_++;
+  reported_patch_numbers_.push_back(patch_number);
   call_log_.push_back("ReportLaunchSuccess");
 }
 
-void MockUpdater::DoReportLaunchFailure() {
+void MockUpdater::DoReportLaunchFailure(size_t patch_number) {
   launch_failure_count_++;
+  reported_patch_numbers_.push_back(patch_number);
   call_log_.push_back("ReportLaunchFailure");
 }
 
-void MockUpdater::DoReportLaunchPaused() {
+void MockUpdater::DoReportLaunchPaused(size_t patch_number) {
   launch_paused_count_++;
+  reported_patch_numbers_.push_back(patch_number);
   call_log_.push_back("ReportLaunchPaused");
 }
 
-void MockUpdater::DoReportLaunchResumed() {
+void MockUpdater::DoReportLaunchResumed(size_t patch_number) {
   launch_resumed_count_++;
+  reported_patch_numbers_.push_back(patch_number);
   call_log_.push_back("ReportLaunchResumed");
 }
 
@@ -481,6 +515,8 @@ void MockUpdater::Reset() {
   crash_reporting_enabled_ = false;
   next_boot_patch_path_.clear();
   next_boot_patch_assets_dir_.clear();
+  next_boot_patch_number_ = 0;
+  reported_patch_numbers_.clear();
   last_release_version_.clear();
   last_yaml_config_.clear();
   last_config_ = AppConfig();
