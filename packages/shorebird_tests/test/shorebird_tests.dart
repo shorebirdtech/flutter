@@ -208,9 +208,10 @@ Future<void> testWithShorebirdProject(
       }
     },
     timeout: Timeout(
-      // Per-test timeout can be shorter now since the template project
-      // creation and Gradle warm-up happen outside the test timeout.
-      Duration(minutes: 6),
+      // warmUpTemplateProject skips its warm-up build when ~/.gradle/caches
+      // is non-empty, so a partial CI cache restore or cold Gradle daemon on
+      // macOS can push a single build past 6 minutes.
+      Duration(minutes: 10),
     ),
   );
 }
