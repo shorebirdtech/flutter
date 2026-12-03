@@ -140,6 +140,7 @@ if (enable_unittests) {
       "dart_vm_unittests.cc",
       "platform_isolate_manager_unittests.cc",
       "runtime_controller_unittests.cc",
+      "shorebird_crash_reporting_unittests.cc",
       "type_conversions_unittests.cc",
     ]
 
@@ -154,6 +155,7 @@ if (enable_unittests) {
       "//flutter/fml",
       "//flutter/lib/snapshot",
       "//flutter/shell/common:shell_test_fixture_sources",
+      "//flutter/shell/common/shorebird:updater",
       "//flutter/skia",
       "//flutter/testing",
       "//flutter/testing:dart",
