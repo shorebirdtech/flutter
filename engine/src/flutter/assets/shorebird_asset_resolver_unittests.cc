@@ -165,6 +165,22 @@ TEST_F(ShorebirdAssetResolverTest, RejectsAllFivePoisonKeys) {
             "nested-doc");
 }
 
+TEST_F(ShorebirdAssetResolverTest, IgnoresPatchedShorebirdYaml) {
+  WriteManifest(
+      R"({"version":1,"assets":{"assets/valid.txt":{"hash":"a","size":5},)"
+      R"("shorebird.yaml":{"hash":"b","size":7}}})");
+  WriteFileUnder(files_dir_fd_, "assets/valid.txt", "valid");
+  WriteFileUnder(files_dir_fd_, "shorebird.yaml", "patched");
+  ShorebirdAssetResolver resolver(assets_dir_path_);
+  // The rest of the patch's assets still apply; shorebird.yaml falls through
+  // to the release bundle.
+  ASSERT_TRUE(resolver.IsValid());
+  EXPECT_EQ(MappingToString(resolver.GetAsMapping("assets/valid.txt")),
+            "valid");
+  EXPECT_EQ(resolver.GetAsMapping("shorebird.yaml"), nullptr);
+  EXPECT_EQ(resolver.asset_keys().count("shorebird.yaml"), 0u);
+}
+
 TEST_F(ShorebirdAssetResolverTest, RejectsNonCanonicalManifestPaths) {
   for (const char* escaped_key :
        {"", ".", "..", "/etc/passwd", "assets/", "./assets/a.txt",
