@@ -27,6 +27,12 @@ constexpr const char* kPoisonAssetKeys[] = {
     "FontManifest.json",  "NOTICES.Z",
 };
 
+// The compiled shorebird.yaml (app_id, base_url, patch_public_key) always
+// comes from the release bundle. Unlike the keys above, a patch that names it
+// isn't refused: older CLIs upload it when it differs between release and
+// patch, and refusing would cost the device the whole patch. It is ignored.
+constexpr char kBundledShorebirdYaml[] = "shorebird.yaml";
+
 bool IsPoisonAssetKey(const std::string& key) {
   for (const char* poison_key : kPoisonAssetKeys) {
     if (key == poison_key) {
@@ -120,6 +126,9 @@ bool ShorebirdAssetResolver::ReadManifest(
     if (!IsCanonicalRelativePath(key) || IsPoisonAssetKey(key)) {
       FML_LOG(ERROR) << "Refusing Shorebird patch asset key in manifest.";
       return false;
+    }
+    if (key == kBundledShorebirdYaml) {
+      continue;
     }
     asset_keys_.insert(std::move(key));
   }
