@@ -59,8 +59,10 @@ artifact_overrides:
   - download.flutter.io/io/flutter/armeabi_v7a_profile/1.0.0-$engine/armeabi_v7a_profile-1.0.0-$engine.jar
   - download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine.pom
   - download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine.jar
+  - download.flutter.io/io/flutter/flutter_embedding_debug/1.0.0-$engine/flutter_embedding_debug-1.0.0-$engine-sources.jar
   - download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine.pom
   - download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine.jar
+  - download.flutter.io/io/flutter/flutter_embedding_profile/1.0.0-$engine/flutter_embedding_profile-1.0.0-$engine-sources.jar
   - download.flutter.io/io/flutter/x86_64_debug/1.0.0-$engine/x86_64_debug-1.0.0-$engine.pom
   - download.flutter.io/io/flutter/x86_64_debug/1.0.0-$engine/x86_64_debug-1.0.0-$engine.jar
   - download.flutter.io/io/flutter/x86_64_profile/1.0.0-$engine/x86_64_profile-1.0.0-$engine.pom
@@ -84,6 +86,7 @@ artifact_overrides:
   # Maven artifacts
   - download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.pom
   - download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.jar
+  - download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine-sources.jar
   - download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-$engine/arm64_v8a_release-1.0.0-$engine.pom
   - download.flutter.io/io/flutter/arm64_v8a_release/1.0.0-$engine/arm64_v8a_release-1.0.0-$engine.jar
   - download.flutter.io/io/flutter/armeabi_v7a_release/1.0.0-$engine/armeabi_v7a_release-1.0.0-$engine.pom
