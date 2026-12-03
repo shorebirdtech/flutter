@@ -209,8 +209,10 @@ jobs:
       # Shorebird code (fl_shorebird.cc, fl_engine.cc), and shell_unittests
       # holds the Shell's Shorebird boot-flow tests. licenses_cpp_testrunner
       # covers Shorebird's --package_licenses_path (shorebird/sbom).
+      # assets_unittests holds the patch asset resolver's tests
+      # (assets/shorebird_asset_resolver_unittests.cc).
       - name: 🔨 Build
-        run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests flutter/shell/platform/linux:flutter_linux_sources flutter/tools/licenses_cpp:licenses_cpp_testrunner
+        run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests assets_unittests flutter/shell/platform/linux:flutter_linux_sources flutter/tools/licenses_cpp:licenses_cpp_testrunner
         working-directory: engine/src
 
       # From exe.unstripped/, where run_tests.py (the release's engine tests)
@@ -230,6 +232,10 @@ jobs:
           GIT_AUTHOR_EMAIL: test@example.com
           GIT_COMMITTER_NAME: licenses_cpp test
           GIT_COMMITTER_EMAIL: test@example.com
+
+      - name: 🧪 Run Shorebird assets_unittests
+        run: ./out/host_profile_unopt/exe.unstripped/assets_unittests '--gtest_filter=*Shorebird*'
+        working-directory: engine/src
 
       - name: 🧪 Run Shorebird shell_unittests
         run: ./out/host_profile_unopt/shell_unittests '--gtest_filter=*Shorebird*'

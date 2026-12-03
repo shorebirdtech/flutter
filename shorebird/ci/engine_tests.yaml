@@ -37,7 +37,7 @@ release:
     args:
       Host Tests for host_release:
         add: &host_filters
-          - --engine-filter=runtime_unittests,dart_plugin_registrant_unittests,no_dart_plugin_registrant_unittests,shell_unittests,shorebird_unittests,ui_unittests
+          - --engine-filter=assets_unittests,runtime_unittests,dart_plugin_registrant_unittests,no_dart_plugin_registrant_unittests,shell_unittests,shorebird_unittests,ui_unittests
           - --dart-host-filter=flutter/flutter_frontend_server
         why: &host_filters_why >-
           Only the engine gtests over runtime/, shell/common and dart:ui
@@ -64,7 +64,7 @@ release:
       Host Tests for host_debug_test:
         # This build runs only --type engine.
         add:
-          - --engine-filter=runtime_unittests,dart_plugin_registrant_unittests,no_dart_plugin_registrant_unittests,shell_unittests,shorebird_unittests,ui_unittests
+          - --engine-filter=assets_unittests,runtime_unittests,dart_plugin_registrant_unittests,no_dart_plugin_registrant_unittests,shell_unittests,shorebird_unittests,ui_unittests
         why: *host_filters_why
   # The Android embedding's Robolectric tests (run_tests.py --type java), on
   # the optimized arm debug build: the fork changes the embedding (step
