@@ -4,15 +4,88 @@
 
 #include "flutter/shell/common/shorebird/updater.h"
 
+#include <limits>
+
 #include "flutter/fml/logging.h"
 
 #if SHOREBIRD_PLATFORM_SUPPORTED
 #include "flutter/shell/common/shorebird/engine_callbacks.h"
+#include "third_party/updater/library/include/updater_dart.h"
 #include "third_party/updater/library/include/updater_engine.h"
 #endif
 
 namespace flutter {
 namespace shorebird {
+
+std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace) {
+  std::vector<uint64_t> offsets;
+  size_t pos = 0;
+  while (pos < stack_trace.size() && offsets.size() < kMaxCrashFrames) {
+    size_t line_end = stack_trace.find('\n', pos);
+    if (line_end == std::string_view::npos) {
+      line_end = stack_trace.size();
+    }
+    std::string_view line = stack_trace.substr(pos, line_end - pos);
+    pos = line_end < stack_trace.size() ? line_end + 1 : stack_trace.size();
+
+    size_t first = line.find_first_not_of(" \t");
+    if (first == std::string_view::npos || line[first] != '#' ||
+        first + 1 >= line.size() || line[first + 1] < '0' ||
+        line[first + 1] > '9') {
+      continue;
+    }
+
+    constexpr std::string_view kVirtToken = " virt ";
+    size_t virt_pos = line.find(kVirtToken, first);
+    if (virt_pos == std::string_view::npos) {
+      continue;
+    }
+    size_t hex_start = virt_pos + kVirtToken.size();
+    while (hex_start < line.size() &&
+           (line[hex_start] == ' ' || line[hex_start] == '\t')) {
+      ++hex_start;
+    }
+    if (hex_start + 2 <= line.size() && line[hex_start] == '0' &&
+        (line[hex_start + 1] == 'x' || line[hex_start + 1] == 'X')) {
+      hex_start += 2;
+    }
+
+    size_t hex_end = hex_start;
+    while (hex_end < line.size() && line[hex_end] != ' ' &&
+           line[hex_end] != '\t' && line[hex_end] != '\r') {
+      ++hex_end;
+    }
+    if (hex_end == hex_start) {
+      continue;
+    }
+
+    uint64_t value = 0;
+    bool valid = true;
+    for (size_t i = hex_start; i < hex_end; ++i) {
+      char c = line[i];
+      uint64_t digit = 0;
+      if (c >= '0' && c <= '9') {
+        digit = static_cast<uint64_t>(c - '0');
+      } else if (c >= 'a' && c <= 'f') {
+        digit = static_cast<uint64_t>(c - 'a' + 10);
+      } else if (c >= 'A' && c <= 'F') {
+        digit = static_cast<uint64_t>(c - 'A' + 10);
+      } else {
+        valid = false;
+        break;
+      }
+      if (value > (std::numeric_limits<uint64_t>::max() >> 4)) {
+        valid = false;
+        break;
+      }
+      value = (value << 4) | digit;
+    }
+    if (valid) {
+      offsets.push_back(value);
+    }
+  }
+  return offsets;
+}
 
 // Static member definitions
 std::unique_ptr<Updater> Updater::instance_;
@@ -285,6 +358,27 @@ void RealUpdater::StartUpdateThread() {
 void RealUpdater::ProtectedDataAvailable() {
   shorebird_protected_data_available();
 }
+
+static_assert(kCrashImageRelease == SHOREBIRD_CRASH_IMAGE_RELEASE);
+static_assert(kCrashImageVmcode == SHOREBIRD_CRASH_IMAGE_VMCODE);
+static_assert(kCrashImageEngine == SHOREBIRD_CRASH_IMAGE_ENGINE);
+
+uintptr_t RealUpdater::CurrentBootPatchNumber() {
+  return shorebird_current_boot_patch_number();
+}
+
+bool RealUpdater::IsCrashReportingEnabled() {
+  return shorebird_is_crash_reporting_enabled();
+}
+
+void RealUpdater::ReportCrash(int32_t exception_class_id,
+                              uint8_t signal,
+                              uint8_t frame_count,
+                              const uint8_t* image_kinds,
+                              const uint64_t* pc_offsets) {
+  shorebird_report_crash(exception_class_id, signal, frame_count, image_kinds,
+                         pc_offsets);
+}
 #endif  // SHOREBIRD_PLATFORM_SUPPORTED
 
 // MockUpdater implementation - for testing
@@ -348,6 +442,30 @@ void MockUpdater::StartUpdateThread() {
   call_log_.push_back("StartUpdateThread");
 }
 
+uintptr_t MockUpdater::CurrentBootPatchNumber() {
+  return current_boot_patch_number_;
+}
+
+bool MockUpdater::IsCrashReportingEnabled() {
+  return crash_reporting_enabled_;
+}
+
+void MockUpdater::ReportCrash(int32_t exception_class_id,
+                              uint8_t signal,
+                              uint8_t frame_count,
+                              const uint8_t* image_kinds,
+                              const uint64_t* pc_offsets) {
+  CrashReport report;
+  report.exception_class_id = exception_class_id;
+  report.signal = signal;
+  if (frame_count > 0 && image_kinds != nullptr && pc_offsets != nullptr) {
+    report.image_kinds.assign(image_kinds, image_kinds + frame_count);
+    report.pc_offsets.assign(pc_offsets, pc_offsets + frame_count);
+  }
+  crash_reports_.push_back(std::move(report));
+  call_log_.push_back("ReportCrash");
+}
+
 void MockUpdater::Reset() {
   init_count_ = 0;
   validate_count_ = 0;
@@ -359,11 +477,14 @@ void MockUpdater::Reset() {
   start_update_thread_count_ = 0;
   init_result_ = true;
   should_auto_update_ = false;
+  current_boot_patch_number_ = 0;
+  crash_reporting_enabled_ = false;
   next_boot_patch_path_.clear();
   next_boot_patch_assets_dir_.clear();
   last_release_version_.clear();
   last_yaml_config_.clear();
   last_config_ = AppConfig();
+  crash_reports_.clear();
   call_log_.clear();
 }
 
