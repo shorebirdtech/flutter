@@ -179,6 +179,12 @@ TEST_F(ShorebirdAssetResolverTest, IgnoresPatchedShorebirdYaml) {
             "valid");
   EXPECT_EQ(resolver.GetAsMapping("shorebird.yaml"), nullptr);
   EXPECT_EQ(resolver.asset_keys().count("shorebird.yaml"), 0u);
+
+  // A patch whose only asset is shorebird.yaml has nothing to serve.
+  WriteManifest(ManifestForKey("shorebird.yaml"));
+  ShorebirdAssetResolver only_yaml(assets_dir_path_);
+  EXPECT_TRUE(only_yaml.asset_keys().empty());
+  EXPECT_EQ(only_yaml.GetAsMapping("shorebird.yaml"), nullptr);
 }
 
 TEST_F(ShorebirdAssetResolverTest, RejectsNonCanonicalManifestPaths) {
