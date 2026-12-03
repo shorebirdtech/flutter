@@ -7,7 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "openssl/bytestring.h"
 #include "openssl/err.h"
+#include "openssl/evp.h"
 #include "openssl/nid.h"
 #include "openssl/rsa.h"
 #include "openssl/sha.h"
@@ -125,6 +127,36 @@ int32_t ForwardHttpRequest(const ShorebirdHttpRequest* request,
   return code;
 }
 
+namespace {
+
+// Parses the app's `patch_public_key` (base64-decoded) into the RSA key that
+// verifies its patches, or null if it isn't one.
+//
+// Two forms are accepted:
+//  - A DER SubjectPublicKeyInfo, which names its algorithm by OID. The CLI
+//    writes this form for Flutter versions whose engine accepts it, so a later
+//    release can move to another algorithm without a new key format. Only
+//    rsaEncryption is accepted today; any other algorithm is rejected.
+//  - A DER PKCS#1 RSAPublicKey (a bare modulus and exponent), which older CLIs
+//    write and which apps built before the SubjectPublicKeyInfo form expect.
+// The two can't be confused: a SubjectPublicKeyInfo starts with a SEQUENCE
+// (the AlgorithmIdentifier), an RSAPublicKey with an INTEGER.
+bssl::UniquePtr<RSA> ParsePatchPublicKey(const uint8_t* der, size_t length) {
+  CBS cbs;
+  CBS_init(&cbs, der, length);
+  bssl::UniquePtr<EVP_PKEY> key(EVP_parse_public_key(&cbs));
+  if (key && CBS_len(&cbs) == 0) {
+    if (EVP_PKEY_id(key.get()) != EVP_PKEY_RSA) {
+      return nullptr;
+    }
+    return bssl::UniquePtr<RSA>(EVP_PKEY_get1_RSA(key.get()));
+  }
+  ERR_clear_error();
+  return bssl::UniquePtr<RSA>(RSA_public_key_from_bytes(der, length));
+}
+
+}  // namespace
+
 bool UpdaterVerifySignature(const uint8_t* public_key,
                             uintptr_t public_key_length,
                             const uint8_t* message,
@@ -136,13 +168,12 @@ bool UpdaterVerifySignature(const uint8_t* public_key,
       (signature == nullptr && signature_length > 0)) {
     return false;
   }
-  // The same check the Rust updater made with ring's
-  // RSA_PKCS1_2048_8192_SHA256: a PKCS#1 RSAPublicKey with a 2048 to 8192
-  // bit modulus, and an RSASSA-PKCS1-v1_5 SHA-256 signature.
-  bssl::UniquePtr<RSA> rsa(
-      RSA_public_key_from_bytes(public_key, public_key_length));
   bool valid = false;
+  bssl::UniquePtr<RSA> rsa = ParsePatchPublicKey(public_key, public_key_length);
   if (rsa) {
+    // The same check the Rust updater made with ring's
+    // RSA_PKCS1_2048_8192_SHA256: a 2048 to 8192 bit modulus, and an
+    // RSASSA-PKCS1-v1_5 SHA-256 signature.
     unsigned bits = RSA_bits(rsa.get());
     if (bits >= 2048 && bits <= 8192) {
       uint8_t digest[SHA256_DIGEST_LENGTH];

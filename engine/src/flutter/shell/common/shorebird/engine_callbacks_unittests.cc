@@ -11,6 +11,9 @@
 #include "gtest/gtest.h"
 #include "openssl/base64.h"
 #include "openssl/bn.h"
+#include "openssl/bytestring.h"
+#include "openssl/ec_key.h"
+#include "openssl/evp.h"
 #include "openssl/mem.h"
 #include "openssl/nid.h"
 #include "openssl/rsa.h"
@@ -252,6 +255,26 @@ bool Verify(const std::vector<uint8_t>& key,
       message.size(), signature.data(), signature.size());
 }
 
+// `key` as a DER SubjectPublicKeyInfo, the form that names its algorithm.
+std::vector<uint8_t> SubjectPublicKeyInfo(EVP_PKEY* key) {
+  bssl::ScopedCBB cbb;
+  EXPECT_TRUE(CBB_init(cbb.get(), 0));
+  EXPECT_TRUE(EVP_marshal_public_key(cbb.get(), key));
+  return std::vector<uint8_t>(CBB_data(cbb.get()),
+                              CBB_data(cbb.get()) + CBB_len(cbb.get()));
+}
+
+// kPublicKey, the PKCS#1 RSAPublicKey, as a SubjectPublicKeyInfo.
+std::vector<uint8_t> RsaSubjectPublicKeyInfo() {
+  auto pkcs1 = Base64Decode(kPublicKey);
+  bssl::UniquePtr<RSA> rsa(
+      RSA_public_key_from_bytes(pkcs1.data(), pkcs1.size()));
+  EXPECT_TRUE(rsa);
+  bssl::UniquePtr<EVP_PKEY> key(EVP_PKEY_new());
+  EXPECT_TRUE(EVP_PKEY_set1_RSA(key.get(), rsa.get()));
+  return SubjectPublicKeyInfo(key.get());
+}
+
 TEST(UpdaterVerifySignatureTest, AcceptsValidSignature) {
   EXPECT_TRUE(
       Verify(Base64Decode(kPublicKey), kMessage, Base64Decode(kSignature)));
@@ -293,6 +316,37 @@ TEST(UpdaterVerifySignatureTest, RejectsBadOrSmallKeys) {
                        small_signature.data(), &signature_length, small.get()));
   small_signature.resize(signature_length);
   EXPECT_FALSE(Verify(small_key, kMessage, small_signature));
+}
+
+TEST(UpdaterVerifySignatureTest, AcceptsSubjectPublicKeyInfo) {
+  auto key = RsaSubjectPublicKeyInfo();
+  // The same key as `openssl rsa -pubout -outform DER` writes it.
+  EXPECT_EQ(key.size(), 294u);
+  EXPECT_TRUE(Verify(key, kMessage, Base64Decode(kSignature)));
+  EXPECT_FALSE(
+      Verify(key, std::string(kMessage) + "x", Base64Decode(kSignature)));
+}
+
+TEST(UpdaterVerifySignatureTest, RejectsMalformedSubjectPublicKeyInfo) {
+  auto signature = Base64Decode(kSignature);
+  auto key = RsaSubjectPublicKeyInfo();
+  auto trailing = key;
+  trailing.push_back(0);
+  EXPECT_FALSE(Verify(trailing, kMessage, signature));
+  auto truncated = key;
+  truncated.pop_back();
+  EXPECT_FALSE(Verify(truncated, kMessage, signature));
+}
+
+TEST(UpdaterVerifySignatureTest, RejectsOtherAlgorithms) {
+  // A well-formed SubjectPublicKeyInfo for an algorithm the engine doesn't
+  // verify patches with yet is rejected, not read as RSA.
+  bssl::UniquePtr<EC_KEY> ec(EC_KEY_new_by_curve_name(NID_X9_62_prime256v1));
+  ASSERT_TRUE(EC_KEY_generate_key(ec.get()));
+  bssl::UniquePtr<EVP_PKEY> key(EVP_PKEY_new());
+  ASSERT_TRUE(EVP_PKEY_set1_EC_KEY(key.get(), ec.get()));
+  EXPECT_FALSE(Verify(SubjectPublicKeyInfo(key.get()), kMessage,
+                      Base64Decode(kSignature)));
 }
 
 }  // namespace testing
