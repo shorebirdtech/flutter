@@ -33,6 +33,7 @@ import 'base/utils.dart' show getElapsedAsSeconds, getSizeAsPlatformMB;
 import 'convert.dart';
 import 'features.dart';
 import 'shorebird/artifact_download_trace.dart';
+import 'shorebird/shorebird_checksums.dart';
 
 const kShorebirdStorageUrl = 'https://download.shorebird.dev';
 const kFlutterRootEnvironmentVariableName =
@@ -1163,6 +1164,14 @@ class ArtifactUpdater {
   /// non-compliant URL is made.
   final List<String> _allowedBaseUrls;
 
+  // Shorebird: the sha256s pinned in bin/internal/shorebird_engine.sha256sums.
+  // Upstream checks a download only against the server's own md5 header; the
+  // pin comes from the Flutter commit, not from the server sending the bytes.
+  late final ShorebirdPinnedChecksums? _shorebirdPins = ShorebirdPinnedChecksums.load(
+    fileSystem: _fileSystem,
+    flutterRoot: Cache.flutterRoot,
+  );
+
   final Stdio? _stdio;
 
   /// Keep track of the files we've downloaded for this execution so we
@@ -1420,15 +1429,23 @@ class ArtifactUpdater {
       digests = StreamController<Digest>();
       inputSink = md5.startChunkedConversion(digests);
     }
+    // Shorebird: also check the pinned sha256, when the path is listed.
+    final ShorebirdSha256Check? pinned = ShorebirdSha256Check.forUrl(
+      _shorebirdPins,
+      url,
+      _allowedBaseUrls,
+    );
     final int contentLength = response.contentLength;
     final RandomAccessFile randomAccessFile = file.openSync(mode: FileMode.writeOnly);
     await response.forEach((List<int> chunk) {
       inputSink?.add(chunk);
+      pinned?.add(chunk); // Shorebird
       trace.onChunk(chunk.length);
       randomAccessFile.writeFromSync(chunk);
       display.onChunk(chunk.length, contentLength);
     });
     randomAccessFile.closeSync();
+    pinned?.verify(); // Shorebird
     if (inputSink != null) {
       inputSink.close();
       final Digest digest = await digests.stream.last;
