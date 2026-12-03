@@ -76,6 +76,7 @@ Map<String, dynamic> compileShorebirdYaml(
   copyIfSet('base_url');
   copyIfSet('auto_update');
   copyIfSet('patch_verification');
+  copyIfSet('crash_reporting');
   if (publicKey != null) {
     compiled['patch_public_key'] = publicKey;
   }
