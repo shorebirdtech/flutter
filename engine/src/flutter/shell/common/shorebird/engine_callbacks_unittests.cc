@@ -338,6 +338,37 @@ TEST(UpdaterVerifySignatureTest, RejectsMalformedSubjectPublicKeyInfo) {
   EXPECT_FALSE(Verify(truncated, kMessage, signature));
 }
 
+TEST(UpdaterVerifySignatureTest, AppliesKeySizeFloorToSubjectPublicKeyInfo) {
+  // A valid 1024-bit key in SubjectPublicKeyInfo form, with a valid
+  // signature, is below the 2048-bit floor like its PKCS#1 form.
+  bssl::UniquePtr<RSA> small(RSA_new());
+  bssl::UniquePtr<BIGNUM> e(BN_new());
+  BN_set_word(e.get(), RSA_F4);
+  ASSERT_TRUE(RSA_generate_key_ex(small.get(), 1024, e.get(), nullptr));
+  bssl::UniquePtr<EVP_PKEY> key(EVP_PKEY_new());
+  ASSERT_TRUE(EVP_PKEY_set1_RSA(key.get(), small.get()));
+  uint8_t digest[SHA256_DIGEST_LENGTH];
+  SHA256(reinterpret_cast<const uint8_t*>(kMessage), std::strlen(kMessage),
+         digest);
+  std::vector<uint8_t> signature(RSA_size(small.get()));
+  unsigned signature_length = 0;
+  ASSERT_TRUE(RSA_sign(NID_sha256, digest, sizeof(digest), signature.data(),
+                       &signature_length, small.get()));
+  signature.resize(signature_length);
+  EXPECT_FALSE(Verify(SubjectPublicKeyInfo(key.get()), kMessage, signature));
+}
+
+TEST(UpdaterVerifySignatureTest, RejectsRsaPssSubjectPublicKeyInfo) {
+  // kPublicKey's RSA key under the id-RSASSA-PSS OID (1.2.840.113549.1.1.10,
+  // no parameters) instead of rsaEncryption: not accepted as RSA PKCS#1.
+  auto rsa = RsaSubjectPublicKeyInfo();
+  // rsaEncryption's OID ends in 0x01; id-RSASSA-PSS's in 0x0a. The OID is at
+  // a fixed offset: 30 82 01 22 30 0d 06 09 2a 86 48 86 f7 0d 01 01 01.
+  ASSERT_EQ(rsa[16], 0x01);
+  rsa[16] = 0x0a;
+  EXPECT_FALSE(Verify(rsa, kMessage, Base64Decode(kSignature)));
+}
+
 TEST(UpdaterVerifySignatureTest, RejectsOtherAlgorithms) {
   // A well-formed SubjectPublicKeyInfo for an algorithm the engine doesn't
   // verify patches with yet is rejected, not read as RSA.

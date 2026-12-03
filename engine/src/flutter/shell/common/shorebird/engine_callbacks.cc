@@ -133,14 +133,15 @@ namespace {
 // verifies its patches, or null if it isn't one.
 //
 // Two forms are accepted:
-//  - A DER SubjectPublicKeyInfo, which names its algorithm by OID. The CLI
-//    writes this form for Flutter versions whose engine accepts it, so a later
+//  - A DER SubjectPublicKeyInfo, which names its algorithm by OID, so a later
 //    release can move to another algorithm without a new key format. Only
-//    rsaEncryption is accepted today; any other algorithm is rejected.
+//    rsaEncryption is accepted today; any other algorithm (including RSA-PSS)
+//    is rejected.
 //  - A DER PKCS#1 RSAPublicKey (a bare modulus and exponent), which older CLIs
 //    write and which apps built before the SubjectPublicKeyInfo form expect.
-// The two can't be confused: a SubjectPublicKeyInfo starts with a SEQUENCE
-// (the AlgorithmIdentifier), an RSAPublicKey with an INTEGER.
+// The two can't be confused: both are a SEQUENCE, but a SubjectPublicKeyInfo's
+// first element is a SEQUENCE (the AlgorithmIdentifier) and an RSAPublicKey's
+// is an INTEGER (the modulus).
 bssl::UniquePtr<RSA> ParsePatchPublicKey(const uint8_t* der, size_t length) {
   CBS cbs;
   CBS_init(&cbs, der, length);
