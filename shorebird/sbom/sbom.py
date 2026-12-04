@@ -48,16 +48,21 @@ THIRD_PARTY_IGNORE = ('pkg', 'vulkan-deps')
 # Only these are linked into (or bundled by) the target that depends on them.
 # Actions and executables reached as deps are build tools: their outputs may
 # be embedded (a snapshot, generated code), but their own deps aren't.
+#
+# Shared libraries, loadable modules and copies are left out too: each makes a
+# file of its own, which an artifact holds only when it is the spec's root
+# (every root is the one shared library its artifact ships). gn's JSON lists
+# data_deps under `deps`, so without this ANGLE's runtime-only deps on the
+# SwiftShader Vulkan ICD and the Vulkan loader (separate DLLs that
+# windows-x64-flutter.zip doesn't ship) listed SwiftShader, Subzero, LLVM and
+# marl in the Windows SBOMs.
 FOLLOWED_TYPES = {
     'group',
     'source_set',
     'static_library',
-    'shared_library',
-    'loadable_module',
     'rust_library',
     'bundle_data',
     'create_bundle',
-    'copy',
 }
 
 # What collect names licenses_cpp's --package_licenses_path output (the
