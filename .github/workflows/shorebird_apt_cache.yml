@@ -1,0 +1,74 @@
+name: shorebird_apt_cache
+
+# Saves the .deb files of shorebird/ci/linux_desktop_packages.txt (Linux
+# desktop build dependencies: clang, GTK and the rest, ~140 packages) to
+# the Actions cache on shorebird/dev, where every branch can read it.
+# shorebird_release_tests.yml's build and tool shards restore it, so apt
+# downloads only what changed since instead of every package from the
+# runner's Ubuntu mirror. That mirror stalls: 11-04..12-04, the slowest
+# shard's apt step in a release gate run was over 11 minutes in 3 of 29
+# runs (up to 17), against a median of 48 s.
+#
+# Keyed on the package list, the runner image and the day: each daily run
+# starts from the newest cache for its image, drops what the index no longer
+# lists, and adds the versions Ubuntu's updates published since, so the
+# cache follows the mirror, not just the image. A new image starts from
+# nothing. linux_desktop_debs.sh keeps a cached .deb only if the signed
+# index lists its SHA256 (apt itself checks only the size).
+
+on:
+  push:
+    branches: [shorebird/dev]
+    paths:
+      - .github/workflows/shorebird_apt_cache.yml
+      - shorebird/ci/linux_desktop_packages.txt
+      - shorebird/ci/linux_desktop_debs.sh
+  # A PR that changes these fills its own ref's cache, which its
+  # shorebird_release_tests run can read: the change is tried before it lands.
+  pull_request:
+    paths:
+      - .github/workflows/shorebird_apt_cache.yml
+      - shorebird/ci/linux_desktop_packages.txt
+      - shorebird/ci/linux_desktop_debs.sh
+  # GitHub rolls a new runner image about weekly; a daily run fills its
+  # cache before a release needs it.
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debs:
+    name: Linux desktop .debs
+    # shorebird_release_tests.yml's runner: the cache is per image.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: 🔑 Cache key
+        id: key
+        env:
+          LIST_HASH: ${{ hashFiles('shorebird/ci/linux_desktop_packages.txt', 'shorebird/ci/linux_desktop_debs.sh') }}
+        run: |
+          echo "image=linux-desktop-debs-${LIST_HASH}-${ImageOS}-${ImageVersion}-" >> "$GITHUB_OUTPUT"
+          echo "key=linux-desktop-debs-${LIST_HASH}-${ImageOS}-${ImageVersion}-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: 📦 Cache
+        id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          # Outside $HOME: apt's _apt user downloads into it, and can't
+          # enter /home/runner.
+          path: /tmp/apt-archives
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.image }}
+
+      - name: 📦 Download the .debs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: shorebird/ci/linux_desktop_debs.sh download /tmp/apt-archives
