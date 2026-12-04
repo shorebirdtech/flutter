@@ -481,8 +481,8 @@ class Emitter:
   def __init__(self, engine, git_deps, package_licenses, spdx_ids, upstreams,
                upstream_engine=None):
     self.engine = engine
-    # flutter/flutter's engine revision this fork's engine is based on, when
-    # the release recorded it (bin/internal/shorebird_upstream_engine.json).
+    # flutter/flutter's engine revision this fork's engine is based on, the
+    # one the artifacts manifest maps it to (emit's --upstream-engine).
     self.upstream_engine = upstream_engine
     self.git_deps = git_deps
     self.package_licenses = package_licenses
@@ -680,17 +680,6 @@ def artifact_specs():
   return result
 
 
-def read_upstream_engine(engine):
-  """flutter/flutter's engine revision for `engine`, if the release pinned
-  it in bin/internal/shorebird_upstream_engine.json."""
-  path = os.path.join(REPO_ROOT, 'bin', 'internal', 'shorebird_upstream_engine.json')
-  if not os.path.exists(path):
-    return None
-  with open(path) as f:
-    pinned = json.load(f)
-  return pinned.get('upstreamEngine') if pinned.get('engine') == engine else None
-
-
 def write_json(path, data):
   os.makedirs(os.path.dirname(path), exist_ok=True)
   with open(path, 'w') as f:
@@ -715,7 +704,7 @@ def emit(args):
   repos = {c['repo'] for spec in collected.values() for c in spec['components'] if c['repo']}
   upstreams = {} if args.no_upstream else resolve_upstreams(repos, git_deps, deps_vars)
   emitter = Emitter(args.engine, git_deps, package_licenses, load_spdx_ids(), upstreams,
-                    read_upstream_engine(args.engine))
+                    args.upstream_engine)
   boms = []
   for dst, ids in specs:
     dst = dst.replace('$engine', args.engine)
@@ -747,6 +736,14 @@ def main(argv):
       help='licenses_cpp --package_licenses_path output',
   )
   p.add_argument('--out', required=True, help='Root to write <dst>.cdx.json under')
+  # Passed in rather than read from bin/internal/shorebird_upstream_engine.json:
+  # the release writes that file in the commit after the engine it names, so
+  # the engine's own checkout never has it.
+  p.add_argument(
+      '--upstream-engine',
+      help='flutter/flutter engine revision this engine is based on, recorded '
+      'as the flutter component\'s pedigree',
+  )
   p.add_argument(
       '--no-upstream',
       action='store_true',
