@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+#include "flutter/shell/common/shorebird/launch_state.h"
+
 namespace flutter {
 namespace shorebird {
 
@@ -118,7 +120,7 @@ struct AppConfig {
 ///   the outcome; only Dart plugins' `registerWith` runs inside
 ///   `Engine::Run`, while armed.
 ///
-/// These calls are guarded to execute at most once per process because:
+/// Each of these reaches the Rust updater at most once per process, because:
 /// 1. The Rust updater is a process-global singleton — calling
 ///    `report_launch_start` multiple times would repeatedly copy `next_boot`
 ///    → `current_boot`, which could promote a newly-downloaded (but not yet
@@ -152,16 +154,27 @@ struct AppConfig {
 /// another engine, or run native code for a long time, and must still get
 /// a fixed patch.
 ///
-/// The start carries its own once-per-process guard rather than riding on
-/// the success report's. A patch that fails to load reports launch failure
-/// from `TryLoadPatch`, before any Shell exists, and that claims the
-/// shared report guard. The base-code boot that follows still reports
+/// The start has its own once-per-process latch rather than riding on the
+/// outcome report. A patch that fails to load reports launch failure from
+/// `TryLoadPatch`, before any Shell exists, and that is the process's one
+/// outcome report. The base-code boot that follows still reports
 /// success, and that launch is precisely the one that needs a replacement
 /// patch. That failure report does not start the thread, because the
 /// boot is still in progress at that point, which the bullets above rule
 /// out.
 ///
-/// Tests can call `ResetLaunchStateForTesting()` to re-enable the guards.
+/// ## The launch state machine
+///
+/// All of the above is one machine per process (`launch_state.h`): a
+/// `LaunchState`, the `Init` and update-thread latches beside it, and a pure
+/// transition function, `NextLaunchState`, whose table says what each report
+/// does in each state. Each public report below is one event: it takes the
+/// state under a lock, applies the transition, and forwards what the
+/// transition says to, in order. A report the state says has nothing to do
+/// returns without taking the lock, so it never waits on another engine's
+/// report.
+///
+/// Tests can call `ResetLaunchStateForTesting()` to start the machine over.
 class Updater {
  public:
   virtual ~Updater() = default;
@@ -194,8 +207,8 @@ class Updater {
 
   // Boot lifecycle methods. The reports themselves run at most once per
   // process, and later calls are silently ignored. `ReportLaunchSuccess`
-  // still attempts the update-thread start on every call, which carries its
-  // own guard. See the class comment.
+  // still attempts the update-thread start on every call, which has its own
+  // once-per-process latch. See the class comment.
   void ReportLaunchStart();
   void ReportLaunchSuccess();
   void ReportLaunchFailure();
@@ -247,8 +260,8 @@ class Updater {
   static void SetInstanceForTesting(std::unique_ptr<Updater> instance);
   static void ResetInstanceForTesting();
 
-  /// Resets the once-per-process launch guards, the update-thread guard, and
-  /// the remembered `Init` outcome so tests can verify start/success/failure
+  /// Starts the launch state machine over: no reports, no update thread, and
+  /// no remembered `Init` outcome, so tests can verify start/success/failure
   /// calls on fresh Updater instances.
   static void ResetLaunchStateForTesting();
 
@@ -264,31 +277,23 @@ class Updater {
   virtual void DoReportLaunchResumed() = 0;
 
  private:
-  // Starts the update thread at most once per process, if the updater is
-  // configured and auto-update is on. Called from `ReportLaunchSuccess`.
-  void MaybeStartUpdateThread();
+  // Applies `event` to the launch state machine and performs the actions
+  // its transition names: the forwards to the Rust updater under
+  // `launch_mutex_`, then the update-thread start outside it.
+  void HandleLaunchEvent(LaunchEvent event);
 
   static std::unique_ptr<Updater> instance_;
   static std::mutex instance_mutex_;
-  // Held while a launch report is claimed and forwarded, so the reports
-  // reach the Rust updater in the order their guards were claimed. A report
-  // whose guard is already claimed returns before taking it. Without
+  // Held while a transition is applied and its reports forwarded, so the
+  // reports reach the Rust updater in the order of the transitions. Without
   // it, two engines running at once could forward one's success before the
   // other's resumed, leaving the breadcrumb armed after the launch
   // succeeded.
-  static std::mutex launch_report_mutex_;
+  static std::mutex launch_mutex_;
 
-  // Once-per-process guards for launch lifecycle.
-  static std::atomic<bool> launch_started_;
-  static std::atomic<bool> launch_completed_;
-  static std::atomic<bool> launch_paused_;
-  static std::atomic<bool> launch_resumed_;
-  // Whether any `Init` succeeded; the update thread needs a configured
-  // updater. Latched, never cleared outside tests.
-  static std::atomic<bool> initialized_;
-  // Separate from the launch guards above: a reported failure must not stop
-  // a later successful boot from starting the thread. See the class comment.
-  static std::atomic<bool> update_thread_started_;
+  // The launch state machine. Written only under `launch_mutex_`; read
+  // without it for the no-op fast path and `IsInitialized`.
+  static std::atomic<LaunchMachine> launch_machine_;
 };
 
 /// No-op implementation for unsupported platforms.
