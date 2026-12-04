@@ -49,16 +49,24 @@ class FakeApkAssetProvider final : public AssetResolver {
 
 class ShorebirdAssetResolverTest : public ::testing::Test {
  protected:
-  // Directory handles the test keeps open are kRead: on Windows, fml opens a
-  // kReadWrite handle with no sharing, so the resolver and
-  // DirectoryAssetBundle could not open the same directories while it is held.
-  // Files are still written through these handles' paths.
+  // Creates parent/name writable, then returns a read-only handle to it for
+  // the test to hold. On Windows, fml opens a kReadWrite handle with no
+  // sharing, so holding one would keep the resolver and DirectoryAssetBundle
+  // from opening the same directory. On POSIX, kRead would also create the
+  // directory without write permission, so it is created kReadWrite first.
+  static fml::UniqueFD CreateHeldDirectory(const fml::UniqueFD& parent,
+                                           const char* name) {
+    if (!fml::CreateDirectory(parent, {name}, fml::FilePermission::kReadWrite)
+             .is_valid()) {
+      return {};
+    }
+    return fml::OpenDirectoryReadOnly(parent, name);
+  }
+
   void SetUp() override {
-    assets_dir_fd_ = fml::CreateDirectory(temp_dir_.fd(), {"assets"},
-                                          fml::FilePermission::kRead);
+    assets_dir_fd_ = CreateHeldDirectory(temp_dir_.fd(), "assets");
     ASSERT_TRUE(assets_dir_fd_.is_valid());
-    files_dir_fd_ = fml::CreateDirectory(assets_dir_fd_, {"files"},
-                                         fml::FilePermission::kRead);
+    files_dir_fd_ = CreateHeldDirectory(assets_dir_fd_, "files");
     ASSERT_TRUE(files_dir_fd_.is_valid());
     assets_dir_path_ = fml::paths::JoinPaths({temp_dir_.path(), "assets"});
   }
@@ -87,7 +95,7 @@ class ShorebirdAssetResolverTest : public ::testing::Test {
     fml::UniqueFD parent =
         dirs.empty()
             ? fml::Duplicate(root.get())
-            : fml::CreateDirectory(root, dirs, fml::FilePermission::kRead);
+            : fml::CreateDirectory(root, dirs, fml::FilePermission::kReadWrite);
     ASSERT_TRUE(parent.is_valid());
     ASSERT_TRUE(fml::WriteAtomically(parent, key.substr(start).c_str(),
                                      fml::DataMapping(contents)));
@@ -112,8 +120,7 @@ TEST_F(ShorebirdAssetResolverTest, LoadsAllowlistedKeysAndFallsThroughToBase) {
   WriteFileUnder(files_dir_fd_, "fonts/MaterialIcons-Regular.otf", "font");
   WriteFileUnder(files_dir_fd_, "assets/stale.txt", "unreferenced");
 
-  fml::UniqueFD base_fd = fml::CreateDirectory(temp_dir_.fd(), {"base"},
-                                               fml::FilePermission::kRead);
+  fml::UniqueFD base_fd = CreateHeldDirectory(temp_dir_.fd(), "base");
   ASSERT_TRUE(base_fd.is_valid());
   WriteFileUnder(base_fd, "assets/logo.png", "base");
   WriteFileUnder(base_fd, "assets/stale.txt", "base-stale");
