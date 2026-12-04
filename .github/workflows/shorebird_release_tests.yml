@@ -24,6 +24,7 @@ on:
     paths:
       - .github/workflows/shorebird_release_tests.yml
       - shorebird/ci/linux_desktop_packages.txt
+      - shorebird/ci/linux_desktop_debs.sh
 
 # A PR's newer push supersedes its older run; a dispatched run (the release
 # gate's) is never cancelled by another dispatch on the same branch.
@@ -87,40 +88,40 @@ jobs:
       # The .debs from shorebird_apt_cache.yml's cache on shorebird/dev, so
       # apt downloads only what changed since: the runner's Ubuntu mirror
       # stalls (the slowest shard's apt step took over 11 minutes in 3 of 29
-      # release gate runs, 11-04..12-04). An older image's cache is next
-      # best: apt fetches only the .debs that changed.
+      # release gate runs, 11-04..12-04). Failing an exact match, the newest
+      # cache for this image, then any: linux_desktop_debs.sh drops each
+      # .deb the signed index doesn't list with its SHA256, and apt fetches
+      # those.
       - name: 🔑 Linux desktop .debs cache key
         id: debs
         if: matrix.shard != 'analyze' && matrix.shard != 'gradle_plugin'
         env:
-          LIST_HASH: ${{ hashFiles('shorebird/ci/linux_desktop_packages.txt') }}
+          LIST_HASH: ${{ hashFiles('shorebird/ci/linux_desktop_packages.txt', 'shorebird/ci/linux_desktop_debs.sh') }}
         run: |
-          echo "prefix=linux-desktop-debs-${LIST_HASH}-${ImageOS}-" >> "$GITHUB_OUTPUT"
-          echo "key=linux-desktop-debs-${LIST_HASH}-${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+          echo "image=linux-desktop-debs-${LIST_HASH}-${ImageOS}-${ImageVersion}-" >> "$GITHUB_OUTPUT"
+          echo "key=linux-desktop-debs-${LIST_HASH}-${ImageOS}-${ImageVersion}-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
       - name: 📦 Linux desktop .debs
         if: matrix.shard != 'analyze' && matrix.shard != 'gradle_plugin'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ~/apt-archives
+          path: /tmp/apt-archives
           key: ${{ steps.debs.outputs.key }}
-          restore-keys: ${{ steps.debs.outputs.prefix }}
+          restore-keys: |
+            ${{ steps.debs.outputs.image }}
+            linux-desktop-debs-
 
       - name: 📦 Linux desktop build dependencies
         if: matrix.shard != 'analyze' && matrix.shard != 'gradle_plugin'
-        run: |
-          mapfile -t packages < shorebird/ci/linux_desktop_packages.txt
-          mkdir -p ~/apt-archives/partial
-          sudo apt-get update
-          sudo apt-get install -y \
-            -o Dir::Cache::Archives="$HOME/apt-archives" "${packages[@]}"
+        run: shorebird/ci/linux_desktop_debs.sh install /tmp/apt-archives
 
       # Upstream's android_sdk package carries the NDK the Flutter Gradle
       # plugin asks for (ndkVersion in FlutterExtension.kt); without it every
       # app build in the shard downloads the NDK itself. A bad download is
       # retried (see the script). Not cached: a release candidate's run, on a
-      # branch of its own, could read only a cache saved on shorebird/dev,
-      # where nothing runs this workflow, and the repo's Actions cache is full.
+      # branch of its own, reads only caches saved on shorebird/dev, and
+      # nothing there installs the NDK (shorebird_apt_cache.yml seeds the
+      # .debs that way).
       - name: 📦 Android NDK
         if: matrix.shard == 'build_tests'
         timeout-minutes: 17
