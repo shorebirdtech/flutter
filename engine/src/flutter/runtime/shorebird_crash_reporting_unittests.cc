@@ -57,37 +57,40 @@ class ShorebirdCrashReportingTest : public ShellTest {
 
 TEST_F(ShorebirdCrashReportingTest, DisabledSkipsReporting) {
   mock_->set_crash_reporting_enabled(false);
-  RunEntrypointUntilUnhandled("shorebirdThrowVirtStackTrace");
+  RunEntrypointUntilUnhandled("shorebirdThrowDeepStackTrace");
   EXPECT_TRUE(mock_->crash_reports().empty());
 }
 
 TEST_F(ShorebirdCrashReportingTest, DartExceptionTagsReleaseAndCapsFrames) {
   mock_->set_crash_reporting_enabled(true);
   mock_->set_current_boot_patch_number(0);
-  RunEntrypointUntilUnhandled("shorebirdThrowVirtStackTrace");
+  RunEntrypointUntilUnhandled("shorebirdThrowDeepStackTrace");
 
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
   const auto& report = mock_->crash_reports()[0];
-  EXPECT_EQ(report.exception_class_id, 0);
+  EXPECT_GT(report.exception_class_id, 0);
   EXPECT_EQ(report.signal, 0);
   ASSERT_EQ(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   ASSERT_EQ(report.image_kinds.size(), shorebird::kMaxCrashFrames);
   for (size_t i = 0; i < shorebird::kMaxCrashFrames; ++i) {
     EXPECT_EQ(report.image_kinds[i], shorebird::kCrashImageRelease);
-    EXPECT_EQ(report.pc_offsets[i], 0x1000u + i);
+    EXPECT_NE(report.pc_offsets[i], 0u);
   }
 }
 
 TEST_F(ShorebirdCrashReportingTest, PatchedDartExceptionTagsVmcode) {
   mock_->set_crash_reporting_enabled(true);
   mock_->set_current_boot_patch_number(7);
-  RunEntrypointUntilUnhandled("shorebirdThrowVirtStackTrace");
+  RunEntrypointUntilUnhandled("shorebirdThrowDeepStackTrace");
 
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
   const auto& report = mock_->crash_reports()[0];
+  EXPECT_GT(report.exception_class_id, 0);
+  ASSERT_EQ(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   ASSERT_EQ(report.image_kinds.size(), shorebird::kMaxCrashFrames);
-  for (uint8_t kind : report.image_kinds) {
-    EXPECT_EQ(kind, shorebird::kCrashImageVmcode);
+  for (size_t i = 0; i < shorebird::kMaxCrashFrames; ++i) {
+    EXPECT_EQ(report.image_kinds[i], shorebird::kCrashImageVmcode);
+    EXPECT_NE(report.pc_offsets[i], 0u);
   }
 }
 
@@ -98,10 +101,15 @@ TEST_F(ShorebirdCrashReportingTest, AssetErrorReportsCrash) {
 
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
   const auto& report = mock_->crash_reports()[0];
-  EXPECT_EQ(report.image_kinds,
-            (std::vector<uint8_t>{shorebird::kCrashImageVmcode,
-                                  shorebird::kCrashImageVmcode}));
-  EXPECT_EQ(report.pc_offsets, (std::vector<uint64_t>{0x1000u, 0x1001u}));
+  EXPECT_GT(report.exception_class_id, 0);
+  EXPECT_EQ(report.signal, 0);
+  ASSERT_FALSE(report.pc_offsets.empty());
+  EXPECT_LE(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
+  ASSERT_EQ(report.image_kinds.size(), report.pc_offsets.size());
+  for (size_t i = 0; i < report.pc_offsets.size(); ++i) {
+    EXPECT_EQ(report.image_kinds[i], shorebird::kCrashImageVmcode);
+    EXPECT_NE(report.pc_offsets[i], 0u);
+  }
 }
 
 TEST_F(ShorebirdCrashReportingTest, PluginErrorReportsCrash) {
@@ -111,10 +119,15 @@ TEST_F(ShorebirdCrashReportingTest, PluginErrorReportsCrash) {
 
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
   const auto& report = mock_->crash_reports()[0];
-  EXPECT_EQ(report.image_kinds,
-            (std::vector<uint8_t>{shorebird::kCrashImageRelease,
-                                  shorebird::kCrashImageRelease}));
-  EXPECT_EQ(report.pc_offsets, (std::vector<uint64_t>{0x1000u, 0x1001u}));
+  EXPECT_GT(report.exception_class_id, 0);
+  EXPECT_EQ(report.signal, 0);
+  ASSERT_FALSE(report.pc_offsets.empty());
+  EXPECT_LE(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
+  ASSERT_EQ(report.image_kinds.size(), report.pc_offsets.size());
+  for (size_t i = 0; i < report.pc_offsets.size(); ++i) {
+    EXPECT_EQ(report.image_kinds[i], shorebird::kCrashImageRelease);
+    EXPECT_NE(report.pc_offsets[i], 0u);
+  }
 }
 
 TEST_F(ShorebirdCrashReportingTest, ReportsBeforePlatformDispatcherOnError) {
@@ -153,8 +166,13 @@ TEST_F(ShorebirdCrashReportingTest, ReportsBeforePlatformDispatcherOnError) {
   EXPECT_EQ(reports_seen_in_on_error, 1u);
   EXPECT_FALSE(unhandled_called.load());
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
-  EXPECT_EQ(mock_->crash_reports()[0].pc_offsets,
-            (std::vector<uint64_t>{0x1000u}));
+  const auto& report = mock_->crash_reports()[0];
+  EXPECT_GT(report.exception_class_id, 0);
+  ASSERT_FALSE(report.pc_offsets.empty());
+  EXPECT_LE(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
+  for (uint64_t offset : report.pc_offsets) {
+    EXPECT_NE(offset, 0u);
+  }
 }
 
 }  // namespace testing
