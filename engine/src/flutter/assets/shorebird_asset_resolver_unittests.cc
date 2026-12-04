@@ -49,12 +49,16 @@ class FakeApkAssetProvider final : public AssetResolver {
 
 class ShorebirdAssetResolverTest : public ::testing::Test {
  protected:
+  // Directory handles the test keeps open are kRead: on Windows, fml opens a
+  // kReadWrite handle with no sharing, so the resolver and
+  // DirectoryAssetBundle could not open the same directories while it is held.
+  // Files are still written through these handles' paths.
   void SetUp() override {
     assets_dir_fd_ = fml::CreateDirectory(temp_dir_.fd(), {"assets"},
-                                          fml::FilePermission::kReadWrite);
+                                          fml::FilePermission::kRead);
     ASSERT_TRUE(assets_dir_fd_.is_valid());
     files_dir_fd_ = fml::CreateDirectory(assets_dir_fd_, {"files"},
-                                         fml::FilePermission::kReadWrite);
+                                         fml::FilePermission::kRead);
     ASSERT_TRUE(files_dir_fd_.is_valid());
     assets_dir_path_ = fml::paths::JoinPaths({temp_dir_.path(), "assets"});
   }
@@ -83,7 +87,7 @@ class ShorebirdAssetResolverTest : public ::testing::Test {
     fml::UniqueFD parent =
         dirs.empty()
             ? fml::Duplicate(root.get())
-            : fml::CreateDirectory(root, dirs, fml::FilePermission::kReadWrite);
+            : fml::CreateDirectory(root, dirs, fml::FilePermission::kRead);
     ASSERT_TRUE(parent.is_valid());
     ASSERT_TRUE(fml::WriteAtomically(parent, key.substr(start).c_str(),
                                      fml::DataMapping(contents)));
@@ -109,7 +113,7 @@ TEST_F(ShorebirdAssetResolverTest, LoadsAllowlistedKeysAndFallsThroughToBase) {
   WriteFileUnder(files_dir_fd_, "assets/stale.txt", "unreferenced");
 
   fml::UniqueFD base_fd = fml::CreateDirectory(temp_dir_.fd(), {"base"},
-                                               fml::FilePermission::kReadWrite);
+                                               fml::FilePermission::kRead);
   ASSERT_TRUE(base_fd.is_valid());
   WriteFileUnder(base_fd, "assets/logo.png", "base");
   WriteFileUnder(base_fd, "assets/stale.txt", "base-stale");
