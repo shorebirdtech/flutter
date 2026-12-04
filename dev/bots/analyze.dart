@@ -1828,8 +1828,8 @@ const Set<String> kExecutableAllowlist = <String>{
   'bin/internal/update_dart_sdk.sh',
   'bin/internal/update_engine_version.sh',
   'bin/internal/content_aware_hash.sh',
-  // Shorebird: update_dart_sdk.sh runs this to check downloaded engine
-  // artifacts against their pinned SHA-256 (flutter#404). Upstream has no
+  // Shorebird: update_dart_sdk.sh runs this to check the downloaded Dart SDK
+  // zip against its pinned SHA-256 (flutter#404). Upstream has no
   // such script, so it isn't in upstream's list.
   'bin/internal/shorebird_check_sha256.sh',
 
