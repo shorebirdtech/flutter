@@ -184,6 +184,51 @@ class SbomTest(unittest.TestCase):
         [('aarch64-linux-android', '../../../flutter/third_party/updater')],
     )
 
+  def test_walk_skips_separately_shipped_files(self):
+    root = '//flutter/shell/platform/windows:flutter_windows'
+    icd = '//flutter/third_party/swiftshader/src/Vulkan'
+    project = {
+        'build_settings': {'build_dir': '//out/ci/host_release/', 'default_toolchain': TOOLCHAIN},
+        'targets': {
+            root: {
+                'type': 'shared_library',
+                'toolchain': TOOLCHAIN,
+                'sources': ['//flutter/shell/platform/windows/flutter_windows.cc'],
+                'deps': ['//flutter/third_party/angle:libEGL_static'],
+            },
+            '//flutter/third_party/angle:libEGL_static': {
+                'type': 'static_library',
+                'toolchain': TOOLCHAIN,
+                'sources': ['//flutter/third_party/angle/src/libEGL/libEGL.cpp'],
+                # data_deps, which gn's JSON lists as deps.
+                'deps': [icd + ':swiftshader_libvulkan', icd + ':icd_file'],
+            },
+            icd + ':swiftshader_libvulkan': {
+                'type': 'shared_library',
+                'toolchain': TOOLCHAIN,
+                'sources': ['//flutter/third_party/swiftshader/src/Vulkan/main.cpp'],
+                'deps': ['//flutter/third_party/swiftshader/third_party/marl:marl'],
+            },
+            icd + ':icd_file': {
+                'type': 'copy',
+                'toolchain': TOOLCHAIN,
+                'sources': ['//flutter/third_party/swiftshader/src/Vulkan/vk_swiftshader_icd.json'],
+            },
+            '//flutter/third_party/swiftshader/third_party/marl:marl': {
+                'type': 'source_set',
+                'toolchain': TOOLCHAIN,
+                'sources': ['//flutter/third_party/swiftshader/third_party/marl/src/scheduler.cpp'],
+            },
+        },
+    }
+    paths, _ = sbom.walk_project(project, [root])
+    self.assertEqual(
+        paths, {
+            'flutter/shell/platform/windows/flutter_windows.cc',
+            'flutter/third_party/angle/src/libEGL/libEGL.cpp',
+        }
+    )
+
   def test_walk_rejects_unknown_root(self):
     with self.assertRaises(SystemExit):
       sbom.walk_project(PROJECT, ['//nope:nope'])
