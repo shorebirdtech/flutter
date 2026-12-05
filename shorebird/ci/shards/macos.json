@@ -115,7 +115,7 @@
       {"src": "host_release_arm64/zip_archives/dart-sdk-darwin-arm64.zip", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-arm64.zip", "content_hash": true},
       {"src": "mac_release_arm64/zip_archives/darwin-arm64-release/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-release/artifacts.zip"},
       {"src": "mac_release_arm64/zip_archives/darwin-arm64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-arm64/font-subset.zip"},
-      {"src": "mac_release_arm64/analyze_snapshot_arm64", "dst": "shorebird/$engine/analyze-snapshot-macos-arm64"}
+      {"src": "mac_release_arm64/analyze_snapshot_arm64", "dst": "shorebird/$engine/analyze-snapshot-macos-arm64", "codesign": "entitlements"}
     ]
   },
   "mac-x64": {
@@ -142,7 +142,7 @@
       {"src": "host_release/zip_archives/dart-sdk-darwin-x64.zip", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-darwin-x64.zip", "content_hash": true},
       {"src": "mac_release/zip_archives/darwin-x64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64/font-subset.zip"},
       {"src": "mac_release/engine_stamp.json", "dst": "flutter_infra_release/flutter/$engine/engine_stamp.json"},
-      {"src": "mac_release/analyze_snapshot_x64", "dst": "shorebird/$engine/analyze-snapshot-macos-x64"}
+      {"src": "mac_release/analyze_snapshot_x64", "dst": "shorebird/$engine/analyze-snapshot-macos-x64", "codesign": "entitlements"}
     ]
   },
   "mac-arm64-debug": {

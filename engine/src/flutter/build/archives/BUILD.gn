@@ -13,7 +13,13 @@ generated_file("artifacts_entitlement_config") {
   # You may also need to update
   # dev/bots/suite_runners/run_verify_binaries_codesigned_tests.dart
   # when adding/removing binaries from the entitlement config.
-  deps = [ "//flutter/lib/snapshot:generate_snapshot_bin" ]
+  deps = [
+    # Shorebird: upstream lists only its own binaries here. The fork adds
+    # analyze_snapshot to the Mac artifacts.zip (below), so it lists it too,
+    # and our build signs and notarizes it with the rest.
+    ":shorebird_analyze_snapshot_entitlement",
+    "//flutter/lib/snapshot:generate_snapshot_bin",
+  ]
   if (flutter_runtime_mode == "debug") {
     deps += [
       "//flutter/impeller/compiler:impellerc",
@@ -21,6 +27,16 @@ generated_file("artifacts_entitlement_config") {
       "//flutter/shell/testing",
       "//flutter/tools/path_ops",
     ]
+  }
+}
+
+# Shorebird: names analyze_snapshot in entitlements.txt, as gen_snapshot's
+# target names gen_snapshot. Not in upstream, which doesn't ship
+# analyze_snapshot on Mac. It takes the entitlements, as analyze_snapshot_arm64
+# does in the iOS artifacts.zip (sky/tools/create_ios_framework.py).
+group("shorebird_analyze_snapshot_entitlement") {
+  metadata = {
+    entitlement_file_path = [ "analyze_snapshot" ]
   }
 }
 
