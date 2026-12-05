@@ -35,6 +35,12 @@ on a future upstream merge.
   file) over changing upstream behavior (e.g. changing when an upstream task
   runs or what it outputs). Follow precedents such as `shorebirdTraceFile` in
   `BaseFlutterTask`. Call out the future-conflict cost in the PR description.
+- Mark every edit to an upstream file with a comment saying it's Shorebird's,
+  what upstream does instead, and why we differ, so whoever merges upstream or
+  rebases the fork knows what to keep.
+- `.github/dependabot.yml` and the nested `engine/src/flutter/.github/workflows/`
+  are upstream's and never run here (Dependabot doesn't run on the fork, and
+  GitHub ignores nested workflow directories): leave them alone.
 
 ## Shorebird is a guest in the app
 
@@ -61,6 +67,84 @@ gh workflow run --repo shorebirdtech/_build_engine build_engine.yaml \
 
 A build with `shards` publishes nothing. See "Test a change on the shards it
 touches" in `_build_engine`'s `AGENTS.md`.
+
+## The engine pin and rolls
+
+`bin/internal/engine.version` names the engine the framework runs, and it only
+moves when a release pins one (or a `chore: bump engine to <sha>` PR after a
+full `build_engine.yaml` build of that sha). So:
+
+- Roll Dart into `shorebird/dev` between releases with `_build_engine`'s
+  `roll_dart.yaml`, not a hand `DEPS` edit: it publishes any missing Dart SDK
+  prebuilts. A Dart roll changes `DEPS` only; the pinned engine still has the
+  old Dart until the next release bumps it. A framework PR that passes a new
+  `gen_snapshot` flag fails the Shorebird iOS tests ("Unrecognized flags")
+  until then.
+- A Dart roll that changes the Shorebird link-table format also breaks the
+  hand-built fixture in `shell/common/shorebird/patch_cache_unittests.cc`; fix
+  it in the roll PR. If a bot roll PR breaks the engine build because a
+  companion engine PR carries the same roll plus the fix, close the bot PR as
+  replaced by the companion.
+- After a rebase onto a new upstream base, `engine.version` is upstream's
+  engine sha, which we never built, so Shorebird workflows are red until the
+  release pins our engine. Don't dispatch a second full build to fix that.
+- A rebase can silently revert our edits to upstream lines in `DEPS` (e.g. the
+  `upstream_*` mappings the OSV scan reads). Diff `DEPS` against the
+  pre-rebase `shorebird/dev` afterwards. Skipping a `chore: release Flutter`
+  commit for its `engine.version` conflict also drops its `DEPS` pins:
+  re-apply that half.
+- Every upstream (non-`shorebird_*`) workflow is disabled in GitHub. A rebase
+  that brings new ones needs them disabled and their action tags pinned.
+- While an older line still ships releases, it releases from
+  `shorebird/dev-<major.minor>` (the release workflow cuts from it when it
+  exists); delete that branch once the line is current again.
+- A release carries a fix only if it was built at a Flutter revision that has
+  it. Name the revision in release notes, not the date;
+  `shorebird releases info` shows a release's revision.
+
+## CI
+
+- Engine CI is part of the required `ci` check: on PRs touching `DEPS` or
+  `engine/`, `shorebird_ci.yml` calls `shorebird_engine_tests.yml`,
+  `shorebird_ios_engine_build.yml` and `shorebird_android_engine_build.yml`.
+  The Android build compiles `libflutter.so` (with the updater) and the Java
+  embedding; the Android tests and smoke test use the prebuilt engine in
+  `engine.version` and compile no engine sources.
+- Engine jobs reuse a pass by inputs (`shorebird/ci/engine_pass.sh`, keyed on
+  `DEPS`, `engine/`, the workflow and the script). On a hit the result job is
+  green without running. A re-run attempt runs for real; otherwise delete the
+  `shorebird-pass-<job>-<key>` artifact to force one.
+- sccache refuses compiles with an `-Xclang` flag it doesn't know ("Can't
+  handle UnknownFlag arguments with -Xclang"). Before adding one, check
+  sccache's list, or spell it as a driver flag where clang accepts that.
+- gclient reads `custom_vars` only inside a solution; a top-level
+  `custom_vars` in `.gclient` is silently ignored. Engine shards set them with
+  `gclient_variables` in `shorebird/ci/shards/<platform>.json`.
+
+## Testing locally
+
+- `flutter_tools` tests in a worktree: if `bin/flutter` can't fetch the fork's
+  Dart SDK there, run `<a working checkout>/bin/cache/dart-sdk/bin/dart test
+  <files>` from `packages/flutter_tools`.
+- The engine format check (`ci/format.sh`, the pre-push hook) without a
+  gclient sync: `cipd install` the `gn` and clang versions `DEPS` pins, then
+  run `gn format` / `clang-format --style=file` over files changed since the
+  merge-base with upstream.
+- `packages/shorebird_tests` on iOS needs the `xcodeproj` gem (for flavorizr)
+  and `DEVELOPER_DIR` set to Xcode.
+- Shorebird's e2e tests run published engines only. To run them against an
+  unreleased engine: a full `build_engine.yaml` build of the sha (a `shards`
+  build publishes nothing), a branch here whose `bin/internal/engine.version`
+  names it, then `gh workflow run e2e.yaml -R shorebirdtech/shorebird -f
+  cli_ref=main -f flutter_version=<that branch's commit>`.
+
+## On purpose
+
+- Web builds load CanvasKit from upstream's CDN at the upstream engine
+  revision in `bin/internal/shorebird_upstream_engine.json`. That's valid only
+  while our CanvasKit is byte-identical to upstream's; a change to CanvasKit,
+  `web_ui`, skwasm or Skia means hosting CanvasKit ourselves.
+- macOS and Windows debug builds still start the updater.
 
 ## There are two `shorebird.yaml` files
 
@@ -94,8 +178,9 @@ change, general improvements (fixes, cleanups, tests of existing code,
 simplifications), and each separate behavior change. Improvements land first: we
 always want them, and may not want the feature. A change keeps its own tests and
 fixture updates in its PR; a feature that needs an improvement builds on that
-PR's branch. This holds for Shorebird-owned files; an improvement to an upstream
-file goes to `flutter/flutter`, not here (see above).
+PR's branch. We generally carry fixes on the fork rather than sending them to
+`flutter/flutter`: landing upstream is slow, and upstream moves fast enough to
+fix things itself. Upstream PRs are welcome but not the default.
 
 ## Landing a PR
 
