@@ -5,6 +5,7 @@
 #ifndef FLUTTER_SHELL_COMMON_SHOREBIRD_LAUNCH_STATE_H_
 #define FLUTTER_SHELL_COMMON_SHOREBIRD_LAUNCH_STATE_H_
 
+#include <atomic>
 #include <cstdint>
 
 namespace flutter {
@@ -111,6 +112,10 @@ struct alignas(4) LaunchMachine {
     return !(*this == other);
   }
 };
+
+// The Updater keeps one in a std::atomic and reads it without its lock, so the
+// atomic must not hide a lock of its own.
+static_assert(std::atomic<LaunchMachine>::is_always_lock_free);
 
 struct LaunchTransition {
   LaunchMachine next;
