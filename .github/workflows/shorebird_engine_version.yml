@@ -11,6 +11,14 @@ name: shorebird_engine_version
 # _build_engine built: after the post-ship rebase of shorebird/dev, the
 # shipped flutter_release/<version>'s engine.version; otherwise the engine
 # built from this branch's tip.
+#
+# It also fails when bin/internal/shorebird_upstream_engine.json doesn't map
+# that engine, or maps it to an upstream engine whose CanvasKit Flutter's CDN
+# doesn't serve. flutter_tools (shorebird/shorebird_canvaskit.dart) loads
+# CanvasKit from gstatic at the mapped upstream revision and falls back to
+# our own engine revision when the file maps another engine; gstatic has no
+# CanvasKit for ours, so a web build then renders blank. release_flutter's
+# pin writes both files in one commit; a hand engine bump must too.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -37,7 +45,9 @@ jobs:
       - name: 📚 Git Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: bin/internal/engine.version
+          sparse-checkout: |
+            bin/internal/engine.version
+            bin/internal/shorebird_upstream_engine.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -67,5 +77,32 @@ jobs:
           done
           if [ "$missing" != 0 ]; then
             echo "::error file=bin/internal/engine.version::Engine $engine has no Shorebird artifacts on download.shorebird.dev, so bin/flutter cannot download its Dart SDK. Pin an engine _build_engine built (a 'chore: bump engine to <sha>' commit); git log -p -- bin/internal/engine.version shows the previous pins."
+            exit 1
+          fi
+
+      - name: 🎨 Check shorebird_upstream_engine.json maps the pinned engine
+        run: |
+          file=bin/internal/shorebird_upstream_engine.json
+          engine="$(< bin/internal/engine.version)"
+          fix="Write {\"engine\":\"$engine\",\"upstreamEngine\":\"<upstream engine.version at the upstream tag this branch is on>\"} (git show <tag>:bin/internal/engine.version), as release_flutter's pin does, in the same commit as engine.version."
+          if [ ! -f "$file" ]; then
+            echo "::error file=$file::$file is missing, so web builds load CanvasKit from gstatic at our engine revision, which 404s. $fix"
+            exit 1
+          fi
+          mapped="$(jq -r '.engine // empty' "$file")"
+          upstream="$(jq -r '.upstreamEngine // empty' "$file")"
+          if [ "$mapped" != "$engine" ]; then
+            echo "::error file=$file::$file maps engine '$mapped', but engine.version is $engine, so web builds load CanvasKit from gstatic at our engine revision, which 404s. $fix"
+            exit 1
+          fi
+          if [[ ! "$upstream" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error file=$file::upstreamEngine '$upstream' is not a full 40-hex engine SHA. $fix"
+            exit 1
+          fi
+          url="https://www.gstatic.com/flutter-canvaskit/$upstream/canvaskit.wasm"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' --head --location --retry 3 "$url")"
+          echo "$status $url"
+          if [ "$status" != 200 ]; then
+            echo "::error file=$file::Flutter's CDN has no CanvasKit for upstreamEngine $upstream, so web builds would render blank. $fix"
             exit 1
           fi
