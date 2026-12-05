@@ -90,13 +90,8 @@ std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace) {
 // Static member definitions
 std::unique_ptr<Updater> Updater::instance_;
 std::mutex Updater::instance_mutex_;
-std::mutex Updater::launch_report_mutex_;
-std::atomic<bool> Updater::launch_started_{false};
-std::atomic<bool> Updater::launch_completed_{false};
-std::atomic<bool> Updater::launch_paused_{false};
-std::atomic<bool> Updater::launch_resumed_{false};
-std::atomic<bool> Updater::initialized_{false};
-std::atomic<bool> Updater::update_thread_started_{false};
+std::mutex Updater::launch_mutex_;
+std::atomic<LaunchMachine> Updater::launch_machine_{LaunchMachine{}};
 
 Updater& Updater::Instance() {
   std::lock_guard<std::mutex> lock(instance_mutex_);
@@ -121,151 +116,125 @@ void Updater::ResetInstanceForTesting() {
 }
 
 void Updater::ResetLaunchStateForTesting() {
-  launch_started_.store(false);
-  launch_completed_.store(false);
-  launch_paused_.store(false);
-  launch_resumed_.store(false);
-  initialized_.store(false);
-  update_thread_started_.store(false);
+  std::lock_guard<std::mutex> lock(launch_mutex_);
+  launch_machine_.store(LaunchMachine{});
 }
 
 bool Updater::Init(const AppConfig& config) {
   bool result = DoInit(config);
   // Latch rather than assign: add-to-app calls Init once per engine, and a
-  // later failure must not forget that the process already configured.
+  // later failure must not forget that the process already configured. A
+  // failed Init is no event at all.
   if (result) {
-    initialized_.store(true);
+    HandleLaunchEvent(LaunchEvent::kConfigure);
   }
   return result;
 }
 
 bool Updater::IsInitialized() {
-  return initialized_.load();
+  return launch_machine_.load().configured;
 }
 
 void Updater::ReportLaunchStart() {
-  // Guard: only the first engine in a process should promote next_boot →
-  // current_boot in the Rust updater. See class-level comment for rationale.
-  // Already claimed: return without waiting on another engine's report.
-  if (launch_started_.load()) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(launch_report_mutex_);
-  bool expected = false;
-  if (!launch_started_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  DoReportLaunchStart();
+  // Only the first engine in a process promotes next_boot -> current_boot in
+  // the Rust updater. See the class comment.
+  HandleLaunchEvent(LaunchEvent::kLaunchStart);
 }
 
 void Updater::ReportLaunchSuccess() {
-  // Guard: only report success once per process. Subsequent engines reuse
-  // the same patch and don't need to re-confirm the boot. A boot already
-  // reported as failed keeps that outcome, so the success is not forwarded.
-  if (!launch_completed_.load()) {
-    std::lock_guard<std::mutex> lock(launch_report_mutex_);
-    bool expected = false;
-    if (launch_completed_.compare_exchange_strong(expected, true)) {
+  // Forwarded only if no outcome was reported: later engines reuse the same
+  // patch, and a boot already reported as failed keeps that outcome. Still
+  // starts the update thread after a failed patch load, since the base-code
+  // boot reaching here is the launch that most needs a replacement patch.
+  HandleLaunchEvent(LaunchEvent::kRunSucceeded);
+}
+
+void Updater::ReportLaunchFailure() {
+  // Does not start the update thread: a failed patch load is reported before
+  // the base-code boot that follows it. See the class comment.
+  HandleLaunchEvent(LaunchEvent::kLaunchFailed);
+}
+
+void Updater::ReportRunFailure() {
+  // The failure cleared the breadcrumb, so no boot is in progress, and this
+  // process may go on to run another engine or native code: it must still
+  // check for a fixed patch. See the class comment.
+  HandleLaunchEvent(LaunchEvent::kRunFailed);
+}
+
+void Updater::ReportLaunchPaused() {
+  // Forwarded once, and not after an outcome: a launch already reported (a
+  // patch that failed to load) has nothing armed.
+  HandleLaunchEvent(LaunchEvent::kShellBuilt);
+}
+
+void Updater::ReportLaunchResumed() {
+  // Forwarded once, and not after an outcome: after a failed patch load the
+  // process runs the release, and no success would clear it.
+  HandleLaunchEvent(LaunchEvent::kRunBegin);
+}
+
+void Updater::HandleLaunchEvent(LaunchEvent event) {
+  // A report with nothing to do returns without waiting on another engine's
+  // report. Safe on a state read outside the lock: the machine only moves
+  // forward, and a pair with nothing to do stays that way in every later
+  // state (launch_state_unittests.cc checks this).
+  const LaunchMachine seen = launch_machine_.load();
+  const LaunchTransition fast = NextLaunchState(seen, event);
+  if (fast.actions == kNoAction && fast.next == seen) {
+    return;
+  }
+
+  uint32_t actions;
+  {
+    std::lock_guard<std::mutex> lock(launch_mutex_);
+    const LaunchTransition transition =
+        NextLaunchState(launch_machine_.load(), event);
+    launch_machine_.store(transition.next);
+    actions = transition.actions;
+    if (actions & kForwardStart) {
+      DoReportLaunchStart();
+    }
+    if (actions & kForwardPaused) {
+      DoReportLaunchPaused();
+    }
+    if (actions & kForwardResumed) {
+      DoReportLaunchResumed();
+    }
+    if (actions & kForwardSuccess) {
       DoReportLaunchSuccess();
+    }
+    if (actions & kForwardFailure) {
+      DoReportLaunchFailure();
     }
   }
 
-  // Outside the guard above: a patch that failed to load already claimed it
-  // from TryLoadPatch, and the base-code boot reaching here is the launch
-  // that most needs a replacement patch. See the class comment.
-  MaybeStartUpdateThread();
-}
-
-void Updater::MaybeStartUpdateThread() {
-  // Two paths reach here and they do not share an invariant. After a
-  // successful boot the success report has gone to the updater, so an
-  // install can no longer retire the patch we booted and the patch check
-  // names it. After a failed patch load the failure report claimed the
-  // guard in ReportLaunchSuccess, nothing is recorded as booted, and the
+  // The update thread, outside the lock. Two paths reach here and they do
+  // not share an invariant. After a successful boot the success report has
+  // gone to the updater, so an install can no longer retire the patch we
+  // booted and the patch check names it. After a failed patch load the
+  // failure report was the outcome, nothing is recorded as booted, and the
   // process is running base code. See the class comment.
   // We do not support synchronous updates on launch;
   // users can implement custom check-for-updates using
   // package:shorebird_code_push.
   // https://github.com/shorebirdtech/shorebird/issues/950
-  // Normal for a build that never configured the updater: Android only calls
-  // ConfigureShorebird in release mode, and iOS skips it when the bundle has
-  // no shorebird.yaml. Also covers an Init that failed.
-  // Checked before the guard below so an engine that never configured cannot
-  // claim it on behalf of one that did.
-  if (!initialized_.load()) {
+  if (actions & kUpdaterNotConfigured) {
+    // Normal for a build that never configured the updater: Android only
+    // calls ConfigureShorebird in release mode, and iOS skips it when the
+    // bundle has no shorebird.yaml. Also covers an Init that failed.
     FML_LOG(INFO) << "Shorebird updater not configured, not checking for "
                      "updates.";
-    return;
   }
-  // Guard: one update thread per process, not one per engine.
-  bool expected = false;
-  if (!update_thread_started_.compare_exchange_strong(expected, true)) {
-    return;
+  if (actions & kStartUpdateThread) {
+    if (ShouldAutoUpdate()) {
+      FML_LOG(INFO) << "Starting Shorebird update";
+      StartUpdateThread();
+    } else {
+      FML_LOG(INFO)
+          << "Shorebird auto_update disabled, not checking for updates.";
+    }
   }
-  if (ShouldAutoUpdate()) {
-    FML_LOG(INFO) << "Starting Shorebird update";
-    StartUpdateThread();
-  } else {
-    FML_LOG(INFO)
-        << "Shorebird auto_update disabled, not checking for updates.";
-  }
-}
-
-void Updater::ReportLaunchFailure() {
-  // Guard: only report failure once per process.
-  if (launch_completed_.load()) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(launch_report_mutex_);
-  bool expected = false;
-  if (!launch_completed_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  DoReportLaunchFailure();
-}
-
-void Updater::ReportRunFailure() {
-  ReportLaunchFailure();
-  // The failure cleared the breadcrumb, so no boot is in progress, and this
-  // process may go on to run another engine or native code: it must still
-  // check for a fixed patch. See the class comment.
-  MaybeStartUpdateThread();
-}
-
-void Updater::ReportLaunchPaused() {
-  // Already claimed: return without waiting on another engine's report.
-  if (launch_paused_.load()) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(launch_report_mutex_);
-  bool expected = false;
-  if (!launch_paused_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  // A launch already reported (a patch that failed to load) has nothing
-  // armed.
-  if (launch_completed_.load()) {
-    return;
-  }
-  DoReportLaunchPaused();
-}
-
-void Updater::ReportLaunchResumed() {
-  // Already claimed: return without waiting on another engine's report.
-  if (launch_resumed_.load()) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(launch_report_mutex_);
-  bool expected = false;
-  if (!launch_resumed_.compare_exchange_strong(expected, true)) {
-    return;
-  }
-  // Nothing to arm once the outcome is reported: after a failed patch load
-  // the process runs the release, and no success would clear it.
-  if (launch_completed_.load()) {
-    return;
-  }
-  DoReportLaunchResumed();
 }
 
 #if SHOREBIRD_PLATFORM_SUPPORTED

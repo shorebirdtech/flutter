@@ -251,8 +251,9 @@ TEST_F(UpdaterTest, LaunchSuccessWithoutInitDoesNotStartUpdateThread) {
 }
 
 // An engine that never configured must not consume the update-thread guard on
-// behalf of one that did. The `initialized_` check runs ahead of the guard, so
-// a later configured engine in the same process still starts the thread.
+// behalf of one that did. The transition checks `configured` before it
+// latches `update_thread_started`, so a later configured engine in the same
+// process still starts the thread.
 TEST_F(UpdaterTest, UnconfiguredEngineDoesNotClaimUpdateThreadGuard) {
   mock_->set_should_auto_update(true);
   Updater::Instance().ReportLaunchSuccess();
