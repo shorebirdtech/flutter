@@ -21,6 +21,7 @@ namespace {
 
 std::vector<LaunchState> AllStates() {
   std::vector<LaunchState> states;
+  states.reserve(kLaunchStateCount);
   for (int i = 0; i < kLaunchStateCount; ++i) {
     states.push_back(static_cast<LaunchState>(i));
   }
@@ -29,6 +30,7 @@ std::vector<LaunchState> AllStates() {
 
 std::vector<LaunchEvent> AllEvents() {
   std::vector<LaunchEvent> events;
+  events.reserve(kLaunchEventCount);
   for (int i = 0; i < kLaunchEventCount; ++i) {
     events.push_back(static_cast<LaunchEvent>(i));
   }
