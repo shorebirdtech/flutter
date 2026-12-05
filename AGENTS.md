@@ -26,16 +26,17 @@ on a future upstream merge.
   `FlutterPlugin.kt`, ...) is still an edit to an upstream file.
 - `.github/workflows/shorebird_*.yml` are ours; the other workflows are
   upstream's. Don't edit those unless the change requires it.
-- `DEPS` is upstream's, but we override `dart_sdk_git` and `dart_sdk_revision`
-  (Shorebird's Dart SDK), add `updater_git`/`updater_rev`, and fetch the
-  macos-arm64 prebuilt Dart SDK from GCS. Expect conflicts there on every
+- `DEPS` is upstream's, but we override `dart_sdk_git`, `dart_sdk_revision` and
+  `dart_revision` (Shorebird's Dart SDK), add `updater_git`/`updater_rev`, set
+  the `upstream_*` URLs the OSV scan reads, and fetch the prebuilt Dart SDKs
+  from GCS. Expect conflicts there on every
   upstream merge.
 - When a change must touch an upstream file, prefer a small additive
   Shorebird-specific hook (an extra Gradle `@Input`, a call into a `shorebird_`
   file) over changing upstream behavior (e.g. changing when an upstream task
   runs or what it outputs). Follow precedents such as `shorebirdTraceFile` in
   `BaseFlutterTask`. Call out the future-conflict cost in the PR description.
-- Mark every edit to an upstream file with a comment saying it's Shorebird's,
+- Mark each new edit to an upstream file with a comment saying it's Shorebird's,
   what upstream does instead, and why we differ, so whoever merges upstream or
   rebases the fork knows what to keep.
 - `.github/dependabot.yml` and the nested `engine/src/flutter/.github/workflows/`
@@ -70,9 +71,11 @@ touches" in `_build_engine`'s `AGENTS.md`.
 
 ## The engine pin and rolls
 
-`bin/internal/engine.version` names the engine the framework runs, and it only
-moves when a release pins one (or a `chore: bump engine to <sha>` PR after a
-full `build_engine.yaml` build of that sha). So:
+`bin/internal/engine.version` names the engine the framework runs. It moves
+when `_build_engine`'s `release_flutter.yaml` pins one, or by a hand
+`chore: bump engine to <sha>` PR after a full `build_engine.yaml` build of that
+sha. Either way, `bin/internal/shorebird_upstream_engine.json` must be updated
+with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
 
 - Roll Dart into `shorebird/dev` between releases with `_build_engine`'s
   `roll_dart.yaml`, not a hand `DEPS` edit: it publishes any missing Dart SDK
@@ -84,10 +87,11 @@ full `build_engine.yaml` build of that sha). So:
   hand-built fixture in `shell/common/shorebird/patch_cache_unittests.cc`; fix
   it in the roll PR. If a bot roll PR breaks the engine build because a
   companion engine PR carries the same roll plus the fix, close the bot PR as
-  replaced by the companion.
+  replaced by the companion. The roll runs daily, so expect to close it again
+  until the companion lands.
 - After a rebase onto a new upstream base, `engine.version` is upstream's
-  engine sha, which we never built, so Shorebird workflows are red until the
-  release pins our engine. Don't dispatch a second full build to fix that.
+  engine sha, which we never built, so Shorebird workflows are red until an
+  engine we built is pinned (by the release, or a full build and hand bump).
 - A rebase can silently revert our edits to upstream lines in `DEPS` (e.g. the
   `upstream_*` mappings the OSV scan reads). Diff `DEPS` against the
   pre-rebase `shorebird/dev` afterwards. Skipping a `chore: release Flutter`
@@ -96,8 +100,9 @@ full `build_engine.yaml` build of that sha). So:
 - Every upstream (non-`shorebird_*`) workflow is disabled in GitHub. A rebase
   that brings new ones needs them disabled and their action tags pinned.
 - While an older line still ships releases, it releases from
-  `shorebird/dev-<major.minor>` (the release workflow cuts from it when it
-  exists); delete that branch once the line is current again.
+  `shorebird/dev-<major.minor>`: `release_flutter.yaml` cuts from that branch
+  whenever it exists, so delete it once the line is current again, or that
+  line keeps releasing from a stale branch.
 - A release carries a fix only if it was built at a Flutter revision that has
   it. Name the revision in release notes, not the date;
   `shorebird releases info` shows a release's revision.
@@ -114,9 +119,11 @@ full `build_engine.yaml` build of that sha). So:
   `DEPS`, `engine/`, the workflow and the script). On a hit the result job is
   green without running. A re-run attempt runs for real; otherwise delete the
   `shorebird-pass-<job>-<key>` artifact to force one.
-- sccache refuses compiles with an `-Xclang` flag it doesn't know ("Can't
-  handle UnknownFlag arguments with -Xclang"). Before adding one, check
-  sccache's list, or spell it as a driver flag where clang accepts that.
+- `_build_engine`'s engine builds cache compiles with sccache, which won't
+  cache a compile carrying an `-Xclang` flag it doesn't know ("Can't handle
+  UnknownFlag arguments with -Xclang"), so every such compile reruns. Spell a
+  new flag as a driver flag where clang accepts it (as `-fno-cxx-modules` is in
+  `engine/src/build/config/compiler/BUILD.gn`), or check sccache's list.
 - gclient reads `custom_vars` only inside a solution; a top-level
   `custom_vars` in `.gclient` is silently ignored. Engine shards set them with
   `gclient_variables` in `shorebird/ci/shards/<platform>.json`.
@@ -126,10 +133,10 @@ full `build_engine.yaml` build of that sha). So:
 - `flutter_tools` tests in a worktree: if `bin/flutter` can't fetch the fork's
   Dart SDK there, run `<a working checkout>/bin/cache/dart-sdk/bin/dart test
   <files>` from `packages/flutter_tools`.
-- The engine format check (`ci/format.sh`, the pre-push hook) without a
-  gclient sync: `cipd install` the `gn` and clang versions `DEPS` pins, then
-  run `gn format` / `clang-format --style=file` over files changed since the
-  merge-base with upstream.
+- To check engine formatting without a gclient sync: `cipd install` the `gn`
+  and clang versions `DEPS` pins, then run `gn format` /
+  `clang-format --style=file` over the files you changed. The full check is
+  `engine/src/flutter/ci/format.sh` (the pre-push hook).
 - `packages/shorebird_tests` on iOS needs the `xcodeproj` gem (for flavorizr)
   and `DEVELOPER_DIR` set to Xcode.
 - Shorebird's e2e tests run published engines only. To run them against an
@@ -138,13 +145,13 @@ full `build_engine.yaml` build of that sha). So:
   names it, then `gh workflow run e2e.yaml -R shorebirdtech/shorebird -f
   cli_ref=main -f flutter_version=<that branch's commit>`.
 
-## On purpose
+## Web CanvasKit
 
-- Web builds load CanvasKit from upstream's CDN at the upstream engine
-  revision in `bin/internal/shorebird_upstream_engine.json`. That's valid only
-  while our CanvasKit is byte-identical to upstream's; a change to CanvasKit,
-  `web_ui`, skwasm or Skia means hosting CanvasKit ourselves.
-- macOS and Windows debug builds still start the updater.
+Web builds load CanvasKit from upstream's CDN at the upstream engine revision
+in `bin/internal/shorebird_upstream_engine.json`, used only when its `engine`
+matches `engine.version`. That's valid only while our CanvasKit is
+byte-identical to upstream's; a change to CanvasKit, `web_ui`, skwasm or Skia
+means hosting CanvasKit ourselves.
 
 ## There are two `shorebird.yaml` files
 
@@ -178,9 +185,10 @@ change, general improvements (fixes, cleanups, tests of existing code,
 simplifications), and each separate behavior change. Improvements land first: we
 always want them, and may not want the feature. A change keeps its own tests and
 fixture updates in its PR; a feature that needs an improvement builds on that
-PR's branch. We generally carry fixes on the fork rather than sending them to
-`flutter/flutter`: landing upstream is slow, and upstream moves fast enough to
-fix things itself. Upstream PRs are welcome but not the default.
+PR's branch. An improvement to an upstream file is fork diff like any other: make it here
+only when we need it. We generally don't send fixes to `flutter/flutter`
+either: landing there is slow, and upstream moves fast enough to fix things
+itself. Upstream PRs are welcome but not the default.
 
 ## Landing a PR
 
