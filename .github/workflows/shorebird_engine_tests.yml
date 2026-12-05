@@ -264,11 +264,13 @@ jobs:
 
       # Upstream's clang-tidy on the C/C++/ObjC sources the PR changes that
       # are in out/host_profile_unopt's compile_commands.json (gn's default
-      # target, unit tests included). _build_engine's full build lints the
-      # fork's changed sources the same way, so without this a lint first
-      # fails a ~5,000 vCPU-min build or a release. It reads the headers the
-      # Build step generated, so it runs after it; it covers Linux host
-      # files only (the full build also lints macOS).
+      # target, unit tests included). _build_engine's full build runs the
+      # same tool on the fork's whole diff from upstream; without this a lint
+      # first fails that ~5,000 vCPU-min build or a release. It reads the
+      # headers the Build step generated, so it runs after it. Gaps the full
+      # build still catches: macOS/iOS/Android-only files, and a header-only
+      # change (headers are linted only through a changed source that
+      # includes them).
       - name: 🧹 clang-tidy changed sources
         if: ${{ !cancelled() && steps.upstream.outcome == 'success' && steps.build.outcome == 'success' }}
         run: |
