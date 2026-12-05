@@ -212,6 +212,7 @@ jobs:
       # assets_unittests holds the patch asset resolver's tests
       # (assets/shorebird_asset_resolver_unittests.cc).
       - name: 🔨 Build
+        id: build
         run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests assets_unittests flutter/shell/platform/linux:flutter_linux_sources flutter/tools/licenses_cpp:licenses_cpp_testrunner
         working-directory: engine/src
 
@@ -241,21 +242,41 @@ jobs:
         run: ./out/host_profile_unopt/shell_unittests '--gtest_filter=*Shorebird*'
         working-directory: engine/src
 
-      # ci/format.sh is what `et format` and the engine pre-push hook run.
-      # Without it here, a misformatted file lands and fails the hook for the
-      # next person to push, whatever their change. Runs last so a format
-      # error doesn't hide test results.
-      #
-      # format.dart only checks files changed since `git fetch upstream main`.
-      # Point `upstream` at this checkout with `main` at the PR's base, so it
-      # checks exactly what the PR changes (the shallow checkout can't reach
-      # flutter/flutter's main, which is what developer checkouts use).
-      - name: 🎨 Check formatting
+      # The format and clang-tidy checks below only look at files changed
+      # since `git fetch upstream main`. Point `upstream` at this checkout
+      # with `main` at the PR's base, so they check exactly what the PR
+      # changes (the shallow checkout can't reach flutter/flutter's main,
+      # which is what developer checkouts use).
+      - name: ⚙️ Point upstream main at the PR's base
+        id: upstream
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.sync.outcome == 'success' }}
         run: |
           git branch -f main HEAD^1
           git remote add upstream "$GITHUB_WORKSPACE"
-          engine/src/flutter/ci/format.sh
+
+      # ci/format.sh is what `et format` and the engine pre-push hook run.
+      # Without it here, a misformatted file lands and fails the hook for the
+      # next person to push, whatever their change. Runs after the tests so a
+      # format error doesn't hide test results.
+      - name: 🎨 Check formatting
+        if: ${{ !cancelled() && steps.upstream.outcome == 'success' }}
+        run: engine/src/flutter/ci/format.sh
+
+      # Upstream's clang-tidy on the C/C++/ObjC sources the PR changes that
+      # are in out/host_profile_unopt's compile_commands.json (gn's default
+      # target, unit tests included). _build_engine's full build lints the
+      # fork's changed sources the same way, so without this a lint first
+      # fails a ~5,000 vCPU-min build or a release. It reads the headers the
+      # Build step generated, so it runs after it; it covers Linux host
+      # files only (the full build also lints macOS).
+      - name: 🧹 clang-tidy changed sources
+        if: ${{ !cancelled() && steps.upstream.outcome == 'success' && steps.build.outcome == 'success' }}
+        run: |
+          flutter/third_party/dart/tools/sdks/dart-sdk/bin/dart \
+            flutter/tools/clang_tidy/bin/main.dart \
+            --src-dir="$PWD" \
+            --target-variant=host_profile_unopt
+        working-directory: engine/src
 
   # Lets a later run on the same inputs skip shorebird-unittests
   # (shorebird/ci/engine_pass.sh). Its own job, after shorebird-unittests has
