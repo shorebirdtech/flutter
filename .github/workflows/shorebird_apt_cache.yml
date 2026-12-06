@@ -71,4 +71,4 @@ jobs:
 
       - name: 📦 Download the .debs
         if: steps.cache.outputs.cache-hit != 'true'
-        run: shorebird/ci/linux_desktop_debs.sh download /tmp/apt-archives
+        run: bash shorebird/ci/linux_desktop_debs.sh download /tmp/apt-archives
