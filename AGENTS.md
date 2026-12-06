@@ -1,7 +1,7 @@
 # Working on Shorebird's Flutter fork
 
 This repo is `shorebirdtech/flutter`, a fork of `flutter/flutter` that is
-merged with upstream regularly. Its default branch is `shorebird/dev`; branch
+rebased onto upstream regularly. Its default branch is `shorebird/dev`; branch
 from it and target PRs at it. Building the engine: `shorebird/docs/BUILDING.md`.
 
 Upstream's guides apply to the whole repo, Shorebird files included:
@@ -14,7 +14,7 @@ PRs (`shepherd-prs`, `flutter-cherry-pick`, `find-release`) are written for
 ## Keep the diff with upstream small
 
 Most files here are upstream's, and every line we change in one is a conflict
-on a future upstream merge.
+on a future upstream rebase.
 
 - Put changes in Shorebird-owned files: a `shorebird_` filename prefix
   (`fl_shorebird.{cc,h}`, `shorebird_trace_init.gradle`, ...) or a `shorebird`
@@ -26,15 +26,21 @@ on a future upstream merge.
   `FlutterPlugin.kt`, ...) is still an edit to an upstream file.
 - `.github/workflows/shorebird_*.yml` are ours; the other workflows are
   upstream's. Don't edit those unless the change requires it.
-- `DEPS` is upstream's, but we override `dart_sdk_git` and `dart_sdk_revision`
-  (Shorebird's Dart SDK), add `updater_git`/`updater_rev`, and fetch the
-  macos-arm64 prebuilt Dart SDK from GCS. Expect conflicts there on every
-  upstream merge.
+- `DEPS` is upstream's, but we override `dart_sdk_git`, `dart_sdk_revision` and
+  `dart_revision` (Shorebird's Dart SDK), add `updater_git`/`updater_rev`, set
+  the `upstream_*` URLs the OSV scan reads, and fetch the prebuilt Dart SDKs
+  from GCS. Expect conflicts there on every upstream rebase.
 - When a change must touch an upstream file, prefer a small additive
   Shorebird-specific hook (an extra Gradle `@Input`, a call into a `shorebird_`
   file) over changing upstream behavior (e.g. changing when an upstream task
   runs or what it outputs). Follow precedents such as `shorebirdTraceFile` in
   `BaseFlutterTask`. Call out the future-conflict cost in the PR description.
+- Mark each new edit to an upstream file with a comment saying it's Shorebird's,
+  what upstream does instead, and why we differ, so whoever rebases the fork
+  onto upstream knows what to keep.
+- `.github/dependabot.yml` and the nested `engine/src/flutter/.github/workflows/`
+  are upstream's and never run here (Dependabot doesn't run on the fork, and
+  GitHub ignores nested workflow directories): leave them alone.
 
 ## Shorebird is a guest in the app
 
@@ -61,6 +67,91 @@ gh workflow run --repo shorebirdtech/_build_engine build_engine.yaml \
 
 A build with `shards` publishes nothing. See "Test a change on the shards it
 touches" in `_build_engine`'s `AGENTS.md`.
+
+## The engine pin and rolls
+
+`bin/internal/engine.version` names the engine the framework runs. It moves
+when `_build_engine`'s `release_flutter.yaml` pins one, or by a hand
+`chore: bump engine to <sha>` PR after a full `build_engine.yaml` build of that
+sha. Either way, `bin/internal/shorebird_upstream_engine.json` must be updated
+with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
+
+- Roll Dart into `shorebird/dev` between releases with `_build_engine`'s
+  `roll_dart.yaml`, not a hand `DEPS` edit: it publishes any missing Dart SDK
+  prebuilts. A Dart roll changes `DEPS` only; the pinned engine still has the
+  old Dart until the next release bumps it. A framework PR that passes a new
+  `gen_snapshot` flag fails the Shorebird iOS tests ("Unrecognized flags")
+  until then.
+- A Dart roll that changes the Shorebird link-table format also breaks the
+  hand-built fixture in `shell/common/shorebird/patch_cache_unittests.cc`; fix
+  it in the roll PR. If a bot roll PR breaks the engine build because a
+  companion engine PR carries the same roll plus the fix, close the bot PR as
+  replaced by the companion. The roll runs daily, so expect to close it again
+  until the companion lands.
+- After a rebase onto a new upstream base, `engine.version` is upstream's
+  engine sha, which we never built, so Shorebird workflows are red until an
+  engine we built is pinned (by the release, or a full build and hand bump).
+- A rebase can silently revert our edits to upstream lines in `DEPS` (e.g. the
+  `upstream_*` mappings the OSV scan reads). Diff `DEPS` against the
+  pre-rebase `shorebird/dev` afterwards. Skipping a `chore: release Flutter`
+  commit for its `engine.version` conflict also drops its `DEPS` pins:
+  re-apply that half.
+- Every upstream (non-`shorebird_*`) workflow is disabled in GitHub. A rebase
+  that brings new ones needs them disabled and their action tags pinned.
+- Before a rebase onto a new Flutter, `shorebird/dev` is saved as
+  `shorebird/dev-<major.minor>`. A release of that older line cuts from its
+  line branch (`release_flutter.yaml` uses it whenever it exists, else
+  `shorebird/dev`), so a fix for that line lands there too.
+- A release carries a fix only if it was built at a Flutter revision that has
+  it. Name the revision in release notes, not the date;
+  `shorebird releases info` shows a release's revision.
+
+## CI
+
+- Engine CI is part of the required `ci` check: on PRs touching `DEPS`,
+  `engine/` or the engine workflows themselves, `shorebird_ci.yml` calls `shorebird_engine_tests.yml`,
+  `shorebird_ios_engine_build.yml` and `shorebird_android_engine_build.yml`.
+  The Android build compiles `libflutter.so` (with the updater) and the Java
+  embedding; the Android tests and smoke test use the prebuilt engine in
+  `engine.version` and compile no engine sources.
+- Engine jobs reuse a pass by inputs (`shorebird/ci/engine_pass.sh`, keyed on
+  `DEPS`, `engine/`, the workflow and the script). On a hit the result job is
+  green without running. A re-run attempt runs for real; otherwise delete the
+  `shorebird-pass-<job>-<key>` artifact to force one.
+- `_build_engine`'s engine builds cache compiles with sccache, which won't
+  cache a compile carrying an `-Xclang` flag it doesn't know ("Can't handle
+  UnknownFlag arguments with -Xclang"), so every such compile reruns. Spell a
+  new flag as a driver flag where clang accepts it (as `-fno-cxx-modules` is in
+  `engine/src/build/config/compiler/BUILD.gn`), or check sccache's list.
+- gclient reads `custom_vars` only inside a solution; a top-level
+  `custom_vars` in `.gclient` is silently ignored. Engine shards set them with
+  `gclient_variables` in `shorebird/ci/shards/<platform>.json` (e.g. linux's
+  `web` shard).
+
+## Testing locally
+
+- `flutter_tools` tests in a worktree: if `bin/flutter` can't fetch the fork's
+  Dart SDK there, run `<a working checkout>/bin/cache/dart-sdk/bin/dart test
+  <files>` from `packages/flutter_tools`.
+- To check engine formatting without a gclient sync: `cipd install` the `gn`
+  and clang versions `DEPS` pins, then run `gn format` /
+  `clang-format --style=file` over the files you changed. The full check is
+  `engine/src/flutter/ci/format.sh` (the pre-push hook).
+- `packages/shorebird_tests` on iOS needs the `xcodeproj` gem (for flavorizr)
+  and `DEVELOPER_DIR` set to Xcode.
+- Shorebird's e2e tests run published engines only. To run them against an
+  unreleased engine: a full `build_engine.yaml` build of the sha (a `shards`
+  build publishes nothing), a branch here whose `bin/internal/engine.version`
+  names it, then `gh workflow run e2e.yaml -R shorebirdtech/shorebird -f
+  cli_ref=main -f flutter_version=<that branch's commit>`.
+
+## Web CanvasKit
+
+Web builds load CanvasKit from upstream's CDN at the upstream engine revision
+in `bin/internal/shorebird_upstream_engine.json`, used only when its `engine`
+matches `engine.version`. That's valid only while our CanvasKit is
+byte-identical to upstream's; a change to CanvasKit, `web_ui`, skwasm or Skia
+means hosting CanvasKit ourselves.
 
 ## There are two `shorebird.yaml` files
 
@@ -94,8 +185,10 @@ change, general improvements (fixes, cleanups, tests of existing code,
 simplifications), and each separate behavior change. Improvements land first: we
 always want them, and may not want the feature. A change keeps its own tests and
 fixture updates in its PR; a feature that needs an improvement builds on that
-PR's branch. This holds for Shorebird-owned files; an improvement to an upstream
-file goes to `flutter/flutter`, not here (see above).
+PR's branch. An improvement to an upstream file is fork diff like any other:
+make it here only when we need it, as a small marked hook (see above). We generally don't send fixes to `flutter/flutter`
+either: landing there is slow, and upstream moves fast enough to fix things
+itself. Upstream PRs are welcome but not the default.
 
 ## Landing a PR
 
