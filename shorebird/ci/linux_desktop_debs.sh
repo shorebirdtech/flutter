@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Copyright 2014 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
 # Installs (or, with download, only downloads) linux_desktop_packages.txt
 # through apt with its .deb cache in $1, which shorebird_apt_cache.yml fills
 # and shorebird_release_tests.yml restores.
