@@ -103,8 +103,9 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
   line branch (`release_flutter.yaml` uses it whenever it exists, else
   `shorebird/dev`), so a fix for that line lands there too.
 - A release carries a fix only if it was built at a Flutter revision that has
-  it. Name the revision in release notes, not the date;
-  `shorebird releases info` shows a release's revision.
+  it. Name the revision in release notes, not the date. For an app's
+  release, `shorebird releases info --release-version <v>` (run in the app's
+  directory) shows the Flutter revision it was built with.
 
 ## CI
 
@@ -140,8 +141,9 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
 - `packages/shorebird_tests` on iOS needs the `xcodeproj` gem (for flavorizr)
   and `DEVELOPER_DIR` set to Xcode.
 - Shorebird's e2e tests run published engines only. To run them against an
-  unreleased engine: a full `build_engine.yaml` build of the sha (a `shards`
-  build publishes nothing), a branch here whose `bin/internal/engine.version`
+  unreleased engine: a full `build_engine.yaml` build of the sha
+  (`-f engine_revision=<full sha> -f reason="<why>"`; a `shards` build
+  publishes nothing), a branch here whose `bin/internal/engine.version`
   names it, then `gh workflow run e2e.yaml -R shorebirdtech/shorebird -f
   cli_ref=main -f flutter_version=<that branch's commit>`.
 
