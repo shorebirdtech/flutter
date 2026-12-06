@@ -116,15 +116,16 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
   embedding; the Android tests and smoke test use the prebuilt engine in
   `engine.version` and compile no engine sources.
 - Mac jobs run only where a Mac is what's tested. Release PRs (head branch
-  `release/*`) and a `workflow_dispatch` of `shorebird_ci` run all of them.
-  Otherwise, per PR (and per push to `shorebird/dev`, by the files it
-  changed):
+  `release/*`) run every Mac test job; the iOS engine build runs on them by
+  the engine filter, as they change `DEPS`. Otherwise, per PR (and per push
+  to `shorebird/dev`, by the files it changed; a renamed file counts by both
+  paths):
 
   | Job | Runner | Runs when |
   | --- | --- | --- |
-  | iOS tests (`shorebird_tests/test/ios_test.dart`) | GitHub `macos-latest-xlarge` | a changed file under `packages/` or `bin/` that an iOS build can read (not other platforms' tool code or templates, the Gradle plugin, `flutter_tools/test/`, `android_test.dart`) |
-  | iOS engine build | Namespace Mac | on PRs, an engine change outside `shell/platform/{android,linux,windows,fuchsia,glfw}`; on pushes, its own `paths:` (most are reuse hits) |
-  | Android smoke test on a macOS host | GitHub `macos-latest` | `bin/internal/engine.version` changes (new darwin host artifacts) |
+  | iOS tests (`shorebird_tests/test/ios_test.dart`) | GitHub `macos-latest-xlarge` | a change to the tests' inputs (`packages/`, `bin/`, the root `pubspec`, `shorebird_ci.yml`) that an iOS build can read: not only other platforms' tool code or templates, the Gradle plugin, `flutter_tools/test/` or `android_test.dart` |
+  | iOS engine build | Namespace Mac | on PRs, an engine change outside `shell/platform/{android,linux,windows,fuchsia}`; on pushes, its own `paths:` (most are reuse hits) |
+  | Android smoke test on a macOS host | GitHub `macos-latest` | `bin/internal/engine.version` changes (new darwin host artifacts), or the tool's host-artifact code does (`artifacts.dart`, `cache.dart`, `flutter_cache.dart`) |
   | flutter_tools `general.shard`, macOS leg | GitHub `macos-latest` | release PRs only: nearly all fake the host platform, so the Linux leg covers them; the few that need a real Mac (finding Xcode's clang for native assets) test upstream code we rarely change |
 
   The filter lists live in `shorebird_ci.yml`'s `changes` job. When you add a

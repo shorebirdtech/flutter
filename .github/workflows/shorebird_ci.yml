@@ -9,8 +9,6 @@ on:
   push:
     branches:
       - shorebird/dev
-  # Runs every job below, Mac ones included, on the chosen branch.
-  workflow_dispatch:
 
 permissions:
   # The engine workflows look up earlier passes, which are artifacts
@@ -29,14 +27,17 @@ jobs:
   # run). The repo is public, so standard GitHub runners are free; the iOS
   # job's xlarge runner and the Namespace Mac runner are billed.
   #
-  # Mac jobs run only where a Mac is what's tested (shorebird/docs/CI.md has
-  # the table):
-  # - release PRs (head branch release/*) and workflow_dispatch run every
-  #   Mac job, so a release candidate gets the full Mac set before it ships;
+  # Mac jobs run only where a Mac is what's tested (the CI section of
+  # AGENTS.md has the table):
+  # - release PRs (head branch release/*) run every Mac test job, so a
+  #   release candidate gets the full Mac set before it ships (the iOS
+  #   engine build runs on them by the engine filter, as release PRs change
+  #   DEPS);
   # - iOS tests run when a changed file can reach an iOS build (not when
   #   every change is Android, Linux, Windows, web, Fuchsia or test-only);
   # - the macOS Android smoke test runs when bin/internal/engine.version
-  #   changes (new darwin host artifacts, the Mac-only thing it covers);
+  #   changes (new darwin host artifacts, the Mac-only thing it covers) or
+  #   the tool code that picks host artifacts by host OS does;
   # - the macOS leg of the tool tests runs only on release PRs: nearly all
   #   fake the host platform, so the Linux leg covers them day to day; the
   #   few needing a real Mac (Xcode's clang for native assets) test
@@ -47,7 +48,7 @@ jobs:
   # engine/ or their workflows. Those are the only jobs that compile the PR's
   # engine sources; the Android and iOS tests above use the prebuilt engine.
   # ios-engine-build skips a PR whose engine changes are all in another
-  # platform's directory (shell/platform/{android,linux,windows,fuchsia,glfw}).
+  # platform's directory (shell/platform/{android,linux,windows,fuchsia}).
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -74,19 +75,18 @@ jobs:
           # templates, the Gradle plugin, the tool's own tests, the Android
           # half of shorebird_tests.
           not_ios_re='^(packages/flutter_tools/(lib/src/(android|linux|windows|web|fuchsia|custom_devices)/|gradle/|test/|templates/.*android)|packages/shorebird_tests/test/android_test\.dart$)'
+          # Tool code that downloads or picks host artifacts by host OS: an
+          # Android build on a Mac host takes its own branch through it.
+          mac_host_re='^(bin/internal/engine\.version|packages/flutter_tools/lib/src/(artifacts|cache|flutter_cache)\.dart)$'
           engine_re='^(DEPS$|engine/|\.github/workflows/shorebird_(engine_tests|ios_engine_build|android_engine_build)\.yml$)'
-          not_ios_engine_re='^(engine/src/flutter/shell/platform/(android|linux|windows|fuchsia|glfw)/|\.github/workflows/shorebird_(engine_tests|android_engine_build)\.yml$)'
+          not_ios_engine_re='^(engine/src/flutter/shell/platform/(android|linux|windows|fuchsia)/|\.github/workflows/shorebird_(engine_tests|android_engine_build)\.yml$)'
 
           # all: run every test job (the file list is unknown or too long).
-          # mac: run every Mac test job (a release PR or a dispatch).
+          # mac: run every Mac test job (a release PR).
           all=false
           mac=false
           files=
           case "$EVENT" in
-            workflow_dispatch)
-              all=true
-              mac=true
-              ;;
             pull_request)
               [[ "$HEAD_REF" == release/* ]] && mac=true
               # pulls/N/files stops at 3,000 files without saying so; a PR
@@ -94,13 +94,13 @@ jobs:
               if [[ "$CHANGED_FILES" -ge 3000 ]]; then
                 all=true
               else
-                files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+                files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
               fi
               ;;
             *)
               # A push to shorebird/dev: the files it changed. compare lists
               # at most 300, and a new branch has no before; run everything.
-              if [[ "$BEFORE" =~ ^0+$ ]] || ! files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || [[ $(wc -l <<< "$files") -ge 300 ]]; then
+              if [[ "$BEFORE" =~ ^0+$ ]] || ! files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || [[ $(wc -l <<< "$files") -ge 300 ]]; then
                 all=true
               fi
               ;;
@@ -149,10 +149,10 @@ jobs:
             else
               echo "No change an iOS build reads; skipping the iOS tests."
             fi
-            if grep -qx 'bin/internal/engine.version' <<< "$files"; then
+            if grep -qE "$mac_host_re" <<< "$files"; then
               mac_android=true
             else
-              echo "engine.version unchanged; skipping the macOS Android smoke test."
+              echo "No change to engine.version or host-artifact code; skipping the macOS Android smoke test."
             fi
           fi
           if [[ "$mac" == true ]]; then
