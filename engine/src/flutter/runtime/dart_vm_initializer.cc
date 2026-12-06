@@ -53,11 +53,15 @@ void ReportShorebirdDartCrash(Dart_Handle exception_handle,
     return;
   }
   const int32_t exception_class_id = Dart_GetExceptionClassId(exception_handle);
-  std::array<uint64_t, flutter::shorebird::kMaxCrashFrames> raw_offsets;
-  std::array<uint8_t, flutter::shorebird::kMaxCrashFrames> raw_images;
+  // Frames in no image (VM stubs, deferred units) are dropped below, so read
+  // more raw frames than we report and cap after dropping them; otherwise
+  // such frames near the top would take slots deeper Dart frames could fill.
+  constexpr size_t kMaxRawCrashFrames = 4 * flutter::shorebird::kMaxCrashFrames;
+  std::array<uint64_t, kMaxRawCrashFrames> raw_offsets;
+  std::array<uint8_t, kMaxRawCrashFrames> raw_images;
   const intptr_t raw_count = Dart_GetStackTracePcOffsets(
       stack_trace_handle, raw_offsets.data(), raw_images.data(),
-      static_cast<intptr_t>(flutter::shorebird::kMaxCrashFrames));
+      static_cast<intptr_t>(kMaxRawCrashFrames));
   // The VM says which image each frame's code is in, but can't tell an
   // Android patch (a full snapshot with no base) from a release, so it
   // reports the isolate's own snapshot. That is the patch when one is
@@ -67,9 +71,10 @@ void ReportShorebirdDartCrash(Dart_Handle exception_handle,
   std::array<uint64_t, flutter::shorebird::kMaxCrashFrames> pc_offsets;
   std::array<uint8_t, flutter::shorebird::kMaxCrashFrames> image_kinds;
   uint8_t frame_count = 0;
-  const intptr_t count = std::min<intptr_t>(
-      raw_count, static_cast<intptr_t>(flutter::shorebird::kMaxCrashFrames));
-  for (intptr_t i = 0; i < count; ++i) {
+  const intptr_t count =
+      std::min<intptr_t>(raw_count, static_cast<intptr_t>(kMaxRawCrashFrames));
+  for (intptr_t i = 0;
+       i < count && frame_count < flutter::shorebird::kMaxCrashFrames; ++i) {
     uint8_t kind;
     switch (raw_images[i]) {
       case Dart_StackFrameImage_Base:
