@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "flutter/fml/synchronization/waitable_event.h"
+#include "flutter/runtime/dart_vm.h"
 #include "flutter/shell/common/shell_test.h"
 #include "flutter/shell/common/shorebird/updater.h"
 #include "third_party/tonic/converter/dart_converter.h"
@@ -52,6 +53,17 @@ class ShorebirdCrashReportingTest : public ShellTest {
     DestroyShell(std::move(shell));
   }
 
+  // Only frames in a snapshot image have an offset to symbolicate, so a JIT
+  // run (debug) reports none. Returns whether the run should have frames.
+  static bool ExpectFrames(const shorebird::CrashReport& report) {
+    if (DartVM::IsRunningPrecompiledCode()) {
+      return true;
+    }
+    EXPECT_TRUE(report.pc_offsets.empty());
+    EXPECT_TRUE(report.image_kinds.empty());
+    return false;
+  }
+
   shorebird::MockUpdater* mock_ = nullptr;
 };
 
@@ -70,6 +82,9 @@ TEST_F(ShorebirdCrashReportingTest, DartExceptionTagsReleaseAndCapsFrames) {
   const auto& report = mock_->crash_reports()[0];
   EXPECT_GT(report.exception_class_id, 0);
   EXPECT_EQ(report.signal, 0);
+  if (!ExpectFrames(report)) {
+    return;
+  }
   ASSERT_EQ(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   ASSERT_EQ(report.image_kinds.size(), shorebird::kMaxCrashFrames);
   for (size_t i = 0; i < shorebird::kMaxCrashFrames; ++i) {
@@ -86,6 +101,9 @@ TEST_F(ShorebirdCrashReportingTest, PatchedDartExceptionTagsVmcode) {
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
   const auto& report = mock_->crash_reports()[0];
   EXPECT_GT(report.exception_class_id, 0);
+  if (!ExpectFrames(report)) {
+    return;
+  }
   ASSERT_EQ(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   ASSERT_EQ(report.image_kinds.size(), shorebird::kMaxCrashFrames);
   for (size_t i = 0; i < shorebird::kMaxCrashFrames; ++i) {
@@ -103,6 +121,9 @@ TEST_F(ShorebirdCrashReportingTest, AssetErrorReportsCrash) {
   const auto& report = mock_->crash_reports()[0];
   EXPECT_GT(report.exception_class_id, 0);
   EXPECT_EQ(report.signal, 0);
+  if (!ExpectFrames(report)) {
+    return;
+  }
   ASSERT_FALSE(report.pc_offsets.empty());
   EXPECT_LE(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   ASSERT_EQ(report.image_kinds.size(), report.pc_offsets.size());
@@ -121,6 +142,9 @@ TEST_F(ShorebirdCrashReportingTest, PluginErrorReportsCrash) {
   const auto& report = mock_->crash_reports()[0];
   EXPECT_GT(report.exception_class_id, 0);
   EXPECT_EQ(report.signal, 0);
+  if (!ExpectFrames(report)) {
+    return;
+  }
   ASSERT_FALSE(report.pc_offsets.empty());
   EXPECT_LE(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   ASSERT_EQ(report.image_kinds.size(), report.pc_offsets.size());
@@ -168,6 +192,9 @@ TEST_F(ShorebirdCrashReportingTest, ReportsBeforePlatformDispatcherOnError) {
   ASSERT_EQ(mock_->crash_reports().size(), 1u);
   const auto& report = mock_->crash_reports()[0];
   EXPECT_GT(report.exception_class_id, 0);
+  if (!ExpectFrames(report)) {
+    return;
+  }
   ASSERT_FALSE(report.pc_offsets.empty());
   EXPECT_LE(report.pc_offsets.size(), shorebird::kMaxCrashFrames);
   for (uint64_t offset : report.pc_offsets) {
