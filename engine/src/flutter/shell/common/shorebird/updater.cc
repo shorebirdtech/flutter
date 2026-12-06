@@ -17,6 +17,32 @@
 namespace flutter {
 namespace shorebird {
 
+uint8_t SelectCrashFrames(const uint8_t* raw_images,
+                          const uint64_t* raw_offsets,
+                          size_t raw_count,
+                          bool patch_booted,
+                          uint8_t* out_kinds,
+                          uint64_t* out_offsets) {
+  uint8_t count = 0;
+  for (size_t i = 0; i < raw_count && count < kMaxCrashFrames; ++i) {
+    uint8_t kind;
+    switch (raw_images[i]) {
+      case kDartFrameImageBase:
+        kind = kCrashImageRelease;
+        break;
+      case kDartFrameImageIsolate:
+        kind = patch_booted ? kCrashImageVmcode : kCrashImageRelease;
+        break;
+      default:
+        continue;
+    }
+    out_kinds[count] = kind;
+    out_offsets[count] = raw_offsets[i];
+    ++count;
+  }
+  return count;
+}
+
 std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace) {
   std::vector<uint64_t> offsets;
   size_t pos = 0;
