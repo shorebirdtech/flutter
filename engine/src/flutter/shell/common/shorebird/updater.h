@@ -23,6 +23,30 @@ inline constexpr uint8_t kCrashImageVmcode = 2;
 inline constexpr uint8_t kCrashImageEngine = 3;
 inline constexpr size_t kMaxCrashFrames = 16;
 
+/// Frames read from `Dart_GetStackTracePcOffsets` per crash. Frames in no
+/// image (VM stubs, deferred units) are dropped, so this reads more than
+/// `kMaxCrashFrames` to fill the report. It is a bound, not a guarantee: a
+/// stack with more such frames than that near the top reports fewer.
+inline constexpr size_t kMaxRawCrashFrames = 4 * kMaxCrashFrames;
+
+/// `Dart_StackFrameImage` values, mirrored here so the selection below can be
+/// tested without the Dart VM. dart_vm_initializer.cc asserts they match.
+inline constexpr uint8_t kDartFrameImageIsolate = 1;
+inline constexpr uint8_t kDartFrameImageBase = 2;
+
+/// Picks the frames a Dart crash report carries from the `raw_count` frames
+/// `Dart_GetStackTracePcOffsets` returned, keeping their order: drops frames
+/// in no image and stops once `kMaxCrashFrames` are kept. Base frames are the
+/// release; isolate frames are the patch when one is booted, else the
+/// release. Writes up to `kMaxCrashFrames` entries to `out_kinds` and
+/// `out_offsets` and returns how many.
+uint8_t SelectCrashFrames(const uint8_t* raw_images,
+                          const uint64_t* raw_offsets,
+                          size_t raw_count,
+                          bool patch_booted,
+                          uint8_t* out_kinds,
+                          uint64_t* out_offsets);
+
 /// Extracts up to `kMaxCrashFrames` virtual PC offsets from a Dart
 /// non-symbolic stack trace (`#NN ... virt <hex>`).
 std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace);

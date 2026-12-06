@@ -5,6 +5,7 @@
 #include "flutter/shell/common/shorebird/updater.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 #include "gtest/gtest.h"
@@ -460,6 +461,68 @@ TEST_F(UpdaterTest, MockUpdaterRecordsCrashReportsAndResets) {
   EXPECT_FALSE(Updater::Instance().IsCrashReportingEnabled());
   EXPECT_EQ(Updater::Instance().CurrentBootPatchNumber(), 0u);
   EXPECT_TRUE(mock_->crash_reports().empty());
+}
+
+TEST(SelectCrashFramesTest, NoImageFramesDoNotUseUpReportedSlots) {
+  // Stub frames (image 0) near the top, then more Dart frames than a report
+  // holds: the report is filled with the Dart frames, in order.
+  std::vector<uint8_t> raw_images = {0, 0, 0, 0};
+  std::vector<uint64_t> raw_offsets = {0, 0, 0, 0};
+  for (size_t i = 0; i < kMaxCrashFrames + 4; ++i) {
+    raw_images.push_back(kDartFrameImageIsolate);
+    raw_offsets.push_back(0x1000 + i);
+  }
+  std::array<uint8_t, kMaxCrashFrames> kinds;
+  std::array<uint64_t, kMaxCrashFrames> offsets;
+
+  const uint8_t count = SelectCrashFrames(
+      raw_images.data(), raw_offsets.data(), raw_images.size(),
+      /*patch_booted=*/false, kinds.data(), offsets.data());
+
+  ASSERT_EQ(count, kMaxCrashFrames);
+  for (size_t i = 0; i < kMaxCrashFrames; ++i) {
+    EXPECT_EQ(kinds[i], kCrashImageRelease);
+    EXPECT_EQ(offsets[i], 0x1000u + i);
+  }
+}
+
+TEST(SelectCrashFramesTest, MapsImagesAndDropsUnknownOnes) {
+  const std::vector<uint8_t> raw_images = {kDartFrameImageIsolate, 0,
+                                           kDartFrameImageBase, 7,
+                                           kDartFrameImageIsolate};
+  const std::vector<uint64_t> raw_offsets = {0x10, 0, 0x20, 0x99, 0x30};
+  std::array<uint8_t, kMaxCrashFrames> kinds;
+  std::array<uint64_t, kMaxCrashFrames> offsets;
+
+  uint8_t count = SelectCrashFrames(raw_images.data(), raw_offsets.data(),
+                                    raw_images.size(), /*patch_booted=*/true,
+                                    kinds.data(), offsets.data());
+  ASSERT_EQ(count, 3);
+  EXPECT_EQ(kinds[0], kCrashImageVmcode);
+  EXPECT_EQ(kinds[1], kCrashImageRelease);
+  EXPECT_EQ(kinds[2], kCrashImageVmcode);
+  EXPECT_EQ(offsets[0], 0x10u);
+  EXPECT_EQ(offsets[1], 0x20u);
+  EXPECT_EQ(offsets[2], 0x30u);
+
+  count = SelectCrashFrames(raw_images.data(), raw_offsets.data(),
+                            raw_images.size(), /*patch_booted=*/false,
+                            kinds.data(), offsets.data());
+  ASSERT_EQ(count, 3);
+  EXPECT_EQ(kinds[0], kCrashImageRelease);
+  EXPECT_EQ(kinds[2], kCrashImageRelease);
+}
+
+TEST(SelectCrashFramesTest, AllFramesInNoImageReportNone) {
+  // A JIT build: every frame is Dart_StackFrameImage_None.
+  const std::vector<uint8_t> raw_images(5, 0);
+  const std::vector<uint64_t> raw_offsets(5, 0);
+  std::array<uint8_t, kMaxCrashFrames> kinds;
+  std::array<uint64_t, kMaxCrashFrames> offsets;
+  EXPECT_EQ(SelectCrashFrames(raw_images.data(), raw_offsets.data(),
+                              raw_images.size(), /*patch_booted=*/false,
+                              kinds.data(), offsets.data()),
+            0);
 }
 
 TEST(ParseVirtPcOffsetsTest, ParsesStandardAndCapsAtMaxFrames) {
