@@ -56,6 +56,8 @@ void ReportShorebirdDartCrash(Dart_Handle exception_handle,
   // Frames in no image (VM stubs, deferred units) are dropped below, so read
   // more raw frames than we report and cap after dropping them; otherwise
   // such frames near the top would take slots deeper Dart frames could fill.
+  // 4x is a bound, not a guarantee: a stack with more such frames than that
+  // near the top still reports fewer than kMaxCrashFrames.
   constexpr size_t kMaxRawCrashFrames = 4 * flutter::shorebird::kMaxCrashFrames;
   std::array<uint64_t, kMaxRawCrashFrames> raw_offsets;
   std::array<uint8_t, kMaxRawCrashFrames> raw_images;
