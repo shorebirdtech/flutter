@@ -9,6 +9,8 @@ on:
   push:
     branches:
       - shorebird/dev
+  # Runs every job below, Mac ones included, on the chosen branch.
+  workflow_dispatch:
 
 permissions:
   # The engine workflows look up earlier passes, which are artifacts
@@ -23,19 +25,38 @@ jobs:
   # named in bin/internal/engine.version, so a PR that changes nothing under
   # packages/ or bin/ (engine sources, DEPS and Dart rolls, other workflows,
   # shorebird/ci) can't change their result. Such PRs skip them; pushes to
-  # shorebird/dev always run them (release branches get no push run). The iOS job's xlarge runner is this
-  # repo's only billed Actions minutes (the repo is public, so standard
-  # runners are free).
+  # shorebird/dev always run the Linux ones (release branches get no push
+  # run). The repo is public, so standard GitHub runners are free; the iOS
+  # job's xlarge runner and the Namespace Mac runner are billed.
+  #
+  # Mac jobs run only where a Mac is what's tested (shorebird/docs/CI.md has
+  # the table):
+  # - release PRs (head branch release/*) and workflow_dispatch run every
+  #   Mac job, so a release candidate gets the full Mac set before it ships;
+  # - iOS tests run when a changed file can reach an iOS build (not when
+  #   every change is Android, Linux, Windows, web, Fuchsia or test-only);
+  # - the macOS Android smoke test runs when bin/internal/engine.version
+  #   changes (new darwin host artifacts, the Mac-only thing it covers);
+  # - the macOS leg of the tool tests runs only on release PRs: nearly all
+  #   fake the host platform, so the Linux leg covers them day to day; the
+  #   few needing a real Mac (Xcode's clang for native assets) test
+  #   upstream code we rarely change.
   #
   # It also decides whether a PR runs the engine jobs (engine-tests,
   # ios-engine-build, android-engine-build): only when it touches DEPS,
   # engine/ or their workflows. Those are the only jobs that compile the PR's
   # engine sources; the Android and iOS tests above use the prebuilt engine.
+  # ios-engine-build skips a PR whose engine changes are all in another
+  # platform's directory (shell/platform/{android,linux,windows,fuchsia,glfw}).
   changes:
     runs-on: ubuntu-latest
     outputs:
       tests: ${{ steps.filter.outputs.tests }}
       engine: ${{ steps.filter.outputs.engine }}
+      ios_tests: ${{ steps.filter.outputs.ios_tests }}
+      ios_engine: ${{ steps.filter.outputs.ios_engine }}
+      mac_android: ${{ steps.filter.outputs.mac_android }}
+      tools_os: ${{ steps.filter.outputs.tools_os }}
     steps:
       - id: filter
         env:
@@ -44,33 +65,110 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          HEAD_REF: ${{ github.head_ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
         run: |
-          # pulls/N/files stops at 3,000 files without saying so; a PR that
-          # big (an upstream merge) runs the tests.
-          # The engine workflows run on pushes by their own push triggers.
-          if [[ "$EVENT" != pull_request ]]; then
-            echo "tests=true" >> "$GITHUB_OUTPUT"
-            echo "engine=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          tests_re='^(packages/|bin/|pubspec\.(yaml|lock)$|\.github/workflows/shorebird_ci\.yml$)'
+          # Changes an iOS build can't read: other platforms' tool code and
+          # templates, the Gradle plugin, the tool's own tests, the Android
+          # half of shorebird_tests.
+          not_ios_re='^(packages/flutter_tools/(lib/src/(android|linux|windows|web|fuchsia|custom_devices)/|gradle/|test/|templates/.*android)|packages/shorebird_tests/test/android_test\.dart$)'
+          engine_re='^(DEPS$|engine/|\.github/workflows/shorebird_(engine_tests|ios_engine_build|android_engine_build)\.yml$)'
+          not_ios_engine_re='^(engine/src/flutter/shell/platform/(android|linux|windows|fuchsia|glfw)/|\.github/workflows/shorebird_(engine_tests|android_engine_build)\.yml$)'
+
+          # all: run every test job (the file list is unknown or too long).
+          # mac: run every Mac test job (a release PR or a dispatch).
+          all=false
+          mac=false
+          files=
+          case "$EVENT" in
+            workflow_dispatch)
+              all=true
+              mac=true
+              ;;
+            pull_request)
+              [[ "$HEAD_REF" == release/* ]] && mac=true
+              # pulls/N/files stops at 3,000 files without saying so; a PR
+              # that big (an upstream merge) runs everything.
+              if [[ "$CHANGED_FILES" -ge 3000 ]]; then
+                all=true
+              else
+                files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+              fi
+              ;;
+            *)
+              # A push to shorebird/dev: the files it changed. compare lists
+              # at most 300, and a new branch has no before; run everything.
+              if [[ "$BEFORE" =~ ^0+$ ]] || ! files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || [[ $(wc -l <<< "$files") -ge 300 ]]; then
+                all=true
+              fi
+              ;;
+          esac
+
+          # Filtered into variables rather than piped into grep -q: under
+          # pipefail, grep -q exiting early fails the pipeline with SIGPIPE.
+          test_files=$(grep -E "$tests_re" <<< "$files" || true)
+          engine_files=$(grep -E "$engine_re" <<< "$files" || true)
+
+          # The engine jobs run on PRs only: pushes run the engine workflows
+          # by their own push triggers, and a release's engine build covers
+          # its release PR.
+          engine=false
+          ios_engine=false
+          if [[ "$EVENT" == pull_request ]]; then
+            if [[ "$all" == true ]]; then
+              engine=true
+              ios_engine=true
+            elif [[ -n "$engine_files" ]]; then
+              engine=true
+              if grep -qvE "$not_ios_engine_re" <<< "$engine_files"; then
+                ios_engine=true
+              else
+                echo "Engine changes are all in other platforms' code; skipping the iOS engine build."
+              fi
+            else
+              echo "No changes to DEPS or engine/; skipping the engine jobs."
+            fi
           fi
-          if [[ "$CHANGED_FILES" -ge 3000 ]]; then
-            echo "tests=true" >> "$GITHUB_OUTPUT"
-            echo "engine=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
-          if grep -qE '^(DEPS$|engine/|\.github/workflows/shorebird_(engine_tests|ios_engine_build|android_engine_build)\.yml$)' <<< "$files"; then
-            echo "engine=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No changes to DEPS or engine/; skipping the engine jobs."
-            echo "engine=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '^(packages/|bin/|pubspec\.(yaml|lock)$|\.github/workflows/shorebird_ci\.yml$)' <<< "$files"; then
-            echo "tests=true" >> "$GITHUB_OUTPUT"
+
+          tests=false
+          ios_tests=false
+          mac_android=false
+          if [[ "$all" == true || "$mac" == true || "$EVENT" == push || -n "$test_files" ]]; then
+            tests=true
           else
             echo "No changes under packages/ or bin/; skipping the tests."
-            echo "tests=false" >> "$GITHUB_OUTPUT"
           fi
+          if [[ "$all" == true || "$mac" == true ]]; then
+            ios_tests=true
+            mac_android=true
+          else
+            if [[ -n "$test_files" ]] && grep -qvE "$not_ios_re" <<< "$test_files"; then
+              ios_tests=true
+            else
+              echo "No change an iOS build reads; skipping the iOS tests."
+            fi
+            if grep -qx 'bin/internal/engine.version' <<< "$files"; then
+              mac_android=true
+            else
+              echo "engine.version unchanged; skipping the macOS Android smoke test."
+            fi
+          fi
+          if [[ "$mac" == true ]]; then
+            tools_os='["ubuntu-latest","macos-latest"]'
+          else
+            tools_os='["ubuntu-latest"]'
+          fi
+
+          {
+            echo "tests=$tests"
+            echo "engine=$engine"
+            echo "ios_tests=$ios_tests"
+            echo "ios_engine=$ios_engine"
+            echo "mac_android=$mac_android"
+            echo "tools_os=$tools_os"
+          } | tee -a "$GITHUB_OUTPUT"
 
   # NOTE: Windows is not included because shorebird_tests depends on
   # flutter_flavorizr which requires Xcode. Additionally, flutter_tools
@@ -82,7 +180,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.tools_os) }}
 
     runs-on: ${{ matrix.os }}
 
@@ -141,7 +239,7 @@ jobs:
 
   shorebird-ios-tests:
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.ios_tests == 'true'
     # iOS tests require macOS for Xcode. Five sequential iOS builds make this
     # the slowest check, so it gets the 5-core xlarge runner.
     runs-on: macos-latest-xlarge
@@ -181,9 +279,10 @@ jobs:
 
   shorebird-macos-android-smoke-test:
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
-    # Quick sanity check that Android builds work on macOS too. Its own job so
-    # it runs alongside the iOS tests instead of after them.
+    if: needs.changes.outputs.mac_android == 'true'
+    # Quick sanity check that Android builds work on a macOS host too: they
+    # use the darwin gen_snapshot and host artifacts engine.version names.
+    # Its own job so it runs alongside the iOS tests instead of after them.
     runs-on: macos-latest
 
     name: 🤖 Shorebird Android Smoke Test (macOS)
@@ -310,7 +409,7 @@ jobs:
 
   ios-engine-build:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.ios_engine == 'true'
     uses: ./.github/workflows/shorebird_ios_engine_build.yml
     secrets:
       DART_SDK_DEPLOY_KEY: ${{ secrets.DART_SDK_DEPLOY_KEY }}
