@@ -16,6 +16,7 @@ name: shorebird_apt_cache
 # nothing. linux_desktop_debs.sh keeps a cached .deb only if the signed
 # index lists its SHA256 (apt itself checks only the size).
 
+# trigger-lint: allow keeps the apt .deb cache warm daily, so release test shards restore it instead of hitting the Ubuntu mirror.
 on:
   push:
     branches: [shorebird/dev]

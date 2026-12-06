@@ -27,6 +27,7 @@ name: sync_upstream_tags
 # workflow on any branch can read. Kept there, no other branch can mint a token
 # that writes workflows.
 
+# trigger-lint: allow mirrors flutter/flutter's tags daily; a no-op when upstream has none new.
 on:
   schedule:
     - cron: "17 6 * * *" # daily, 06:17 UTC
