@@ -113,7 +113,7 @@ jobs:
 
       - name: 📦 Linux desktop build dependencies
         if: matrix.shard != 'analyze' && matrix.shard != 'gradle_plugin'
-        run: shorebird/ci/linux_desktop_debs.sh install /tmp/apt-archives
+        run: bash shorebird/ci/linux_desktop_debs.sh install /tmp/apt-archives
 
       # Upstream's android_sdk package carries the NDK the Flutter Gradle
       # plugin asks for (ndkVersion in FlutterExtension.kt); without it every
