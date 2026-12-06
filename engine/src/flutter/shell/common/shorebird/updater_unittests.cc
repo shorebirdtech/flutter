@@ -510,7 +510,11 @@ TEST(SelectCrashFramesTest, MapsImagesAndDropsUnknownOnes) {
                             kinds.data(), offsets.data());
   ASSERT_EQ(count, 3);
   EXPECT_EQ(kinds[0], kCrashImageRelease);
+  EXPECT_EQ(kinds[1], kCrashImageRelease);
   EXPECT_EQ(kinds[2], kCrashImageRelease);
+  EXPECT_EQ(offsets[0], 0x10u);
+  EXPECT_EQ(offsets[1], 0x20u);
+  EXPECT_EQ(offsets[2], 0x30u);
 }
 
 TEST(SelectCrashFramesTest, AllFramesInNoImageReportNone) {

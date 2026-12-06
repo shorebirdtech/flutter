@@ -28,6 +28,9 @@ inline constexpr size_t kMaxCrashFrames = 16;
 /// `kMaxCrashFrames` to fill the report. It is a bound, not a guarantee: a
 /// stack with more such frames than that near the top reports fewer.
 inline constexpr size_t kMaxRawCrashFrames = 4 * kMaxCrashFrames;
+static_assert(kMaxRawCrashFrames > kMaxCrashFrames);
+static_assert(kMaxCrashFrames <=
+              UINT8_MAX);  // SelectCrashFrames returns a uint8_t.
 
 /// `Dart_StackFrameImage` values, mirrored here so the selection below can be
 /// tested without the Dart VM. dart_vm_initializer.cc asserts they match.
