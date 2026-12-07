@@ -9,69 +9,98 @@ namespace shorebird {
 
 namespace {
 
-struct Cell {
-  LaunchState next;
-  uint32_t actions;
-};
+using Phase = LaunchPhase;
 
-using S = LaunchState;
+// The report was already forwarded, or the launch has its outcome: stay, and
+// forward nothing.
+LaunchTransition AlreadyReported(const LaunchMachine& machine) {
+  return {machine, kNoAction};
+}
 
-// Short names so each row of the table fits on a line.
-constexpr S kNot = S::kNotStarted;
-constexpr S kLoad = S::kLoading;
-constexpr S kPause = S::kPaused;
-constexpr S kLaunch = S::kLaunching;
-constexpr S kDone = S::kOutcomeReported;
-constexpr S kPauseNS = S::kPausedNoStart;
-constexpr S kLaunchNS = S::kLaunchingNoStart;
-constexpr S kRunNSNP = S::kRunBeganNoStartNoPause;
-constexpr S kRunNP = S::kRunBeganNoPause;
-constexpr S kDoneNS = S::kOutcomeReportedNoStart;
+// Moves to `phase`, forwarding `forward`.
+LaunchTransition MoveTo(const LaunchMachine& machine,
+                        Phase phase,
+                        uint32_t forward) {
+  LaunchMachine next = machine;
+  next.phase = phase;
+  return {next, forward};
+}
 
-constexpr uint32_t kFwdStart = kForwardStart;
-constexpr uint32_t kFwdPause = kForwardPaused;
-constexpr uint32_t kFwdResume = kForwardResumed;
-constexpr uint32_t kFwdOk = kForwardSuccess;
-constexpr uint32_t kFwdFail = kForwardFailure;
+// Forwards `report` if it hasn't been, moving to `phase`.
+LaunchTransition ForwardOnce(const LaunchMachine& machine,
+                             LaunchReport report,
+                             uint32_t forward,
+                             Phase phase) {
+  if (machine.Forwarded(report)) {
+    return AlreadyReported(machine);
+  }
+  LaunchTransition result = MoveTo(machine, phase, forward);
+  result.next.forwarded |= report;
+  return result;
+}
 
-// The launch reports. Row: current state. Column: event, in LaunchEvent
-// order. A cell that keeps the state with no forward is "already reported,
-// stay": each report goes to the Rust updater at most once per process, and
-// after an outcome only a start not yet reported still goes. The update
-// thread is not in this table; NextLaunchState adds it for kRunSucceeded and
-// kRunFailed in every state.
-//
-// clang-format off
-constexpr Cell kTable[kLaunchStateCount][kLaunchEventCount] = {
-//                  Configure       LaunchStart            LaunchFailed          ShellBuilt              RunBegin                RunSucceeded          RunFailed
-/* NotStarted   */ {{kNot, 0},      {kLoad, kFwdStart},    {kDoneNS, kFwdFail},  {kPauseNS, kFwdPause},  {kRunNSNP, kFwdResume}, {kDoneNS, kFwdOk},    {kDoneNS, kFwdFail}},
-/* Loading      */ {{kLoad, 0},     {kLoad, 0},            {kDone, kFwdFail},    {kPause, kFwdPause},    {kRunNP, kFwdResume},   {kDone, kFwdOk},      {kDone, kFwdFail}},
-/* Paused       */ {{kPause, 0},    {kPause, 0},           {kDone, kFwdFail},    {kPause, 0},            {kLaunch, kFwdResume},  {kDone, kFwdOk},      {kDone, kFwdFail}},
-/* Launching    */ {{kLaunch, 0},   {kLaunch, 0},          {kDone, kFwdFail},    {kLaunch, 0},           {kLaunch, 0},           {kDone, kFwdOk},      {kDone, kFwdFail}},
-/* Outcome      */ {{kDone, 0},     {kDone, 0},            {kDone, 0},           {kDone, 0},             {kDone, 0},             {kDone, 0},           {kDone, 0}},
-/* PausedNS     */ {{kPauseNS, 0},  {kPause, kFwdStart},   {kDoneNS, kFwdFail},  {kPauseNS, 0},          {kLaunchNS, kFwdResume},{kDoneNS, kFwdOk},    {kDoneNS, kFwdFail}},
-/* LaunchingNS  */ {{kLaunchNS, 0}, {kLaunch, kFwdStart},  {kDoneNS, kFwdFail},  {kLaunchNS, 0},         {kLaunchNS, 0},         {kDoneNS, kFwdOk},    {kDoneNS, kFwdFail}},
-/* RunNSNP      */ {{kRunNSNP, 0},  {kRunNP, kFwdStart},   {kDoneNS, kFwdFail},  {kLaunchNS, kFwdPause}, {kRunNSNP, 0},          {kDoneNS, kFwdOk},    {kDoneNS, kFwdFail}},
-/* RunNP        */ {{kRunNP, 0},    {kRunNP, 0},           {kDone, kFwdFail},    {kLaunch, kFwdPause},   {kRunNP, 0},            {kDone, kFwdOk},      {kDone, kFwdFail}},
-/* OutcomeNS    */ {{kDoneNS, 0},   {kDone, kFwdStart},    {kDoneNS, 0},         {kDoneNS, 0},           {kDoneNS, 0},           {kDoneNS, 0},         {kDoneNS, 0}},
-};
-// clang-format on
+// Forwards the outcome, unless one was. After it only a start not yet
+// forwarded still goes, so that is the only report kept.
+LaunchTransition ForwardOutcome(const LaunchMachine& machine,
+                                uint32_t forward) {
+  if (machine.phase == Phase::kDone) {
+    return AlreadyReported(machine);
+  }
+  LaunchTransition result = MoveTo(machine, Phase::kDone, forward);
+  result.next.forwarded &= kStartForwarded;
+  return result;
+}
 
-static_assert(static_cast<int>(LaunchState::kOutcomeReportedNoStart) + 1 ==
-              kLaunchStateCount);
-static_assert(static_cast<int>(LaunchEvent::kRunFailed) + 1 ==
-              kLaunchEventCount);
+// The launch reports: what each event does in each phase.
+LaunchTransition NextLaunchReports(const LaunchMachine& machine,
+                                   LaunchEvent event) {
+  const Phase phase = machine.phase;
+  switch (event) {
+    case LaunchEvent::kConfigure:
+      // Only the `configured` latch, below.
+      return AlreadyReported(machine);
+
+    case LaunchEvent::kLaunchStart:
+      // NotStarted -> Loading, forward start. In any other phase the start
+      // was skipped (no start on this build's path): forward it now and stay,
+      // even after the outcome.
+      return ForwardOnce(machine, kStartForwarded, kForwardStart,
+                         phase == Phase::kNotStarted ? Phase::kLoading : phase);
+
+    case LaunchEvent::kShellBuilt:
+      // NotStarted or Loading -> Paused, forward paused. In Launching (a run
+      // began before any Shell was reported built) forward it and stay.
+      if (phase == Phase::kDone) {
+        return AlreadyReported(machine);
+      }
+      return ForwardOnce(
+          machine, kPausedForwarded, kForwardPaused,
+          phase == Phase::kLaunching ? Phase::kLaunching : Phase::kPaused);
+
+    case LaunchEvent::kRunBegin:
+      // Any phase before Launching -> Launching, forward resumed.
+      if (phase == Phase::kLaunching || phase == Phase::kDone) {
+        return AlreadyReported(machine);
+      }
+      return MoveTo(machine, Phase::kLaunching, kForwardResumed);
+
+    case LaunchEvent::kRunSucceeded:
+      // Any phase before Done -> Done, forward success.
+      return ForwardOutcome(machine, kForwardSuccess);
+
+    case LaunchEvent::kLaunchFailed:
+    case LaunchEvent::kRunFailed:
+      // Any phase before Done -> Done, forward failure.
+      return ForwardOutcome(machine, kForwardFailure);
+  }
+  return AlreadyReported(machine);
+}
 
 }  // namespace
 
 LaunchTransition NextLaunchState(const LaunchMachine& machine,
                                  LaunchEvent event) {
-  const Cell& cell =
-      kTable[static_cast<int>(machine.launch)][static_cast<int>(event)];
-  LaunchTransition result;
-  result.next = machine;
-  result.next.launch = cell.next;
-  result.actions = cell.actions;
+  LaunchTransition result = NextLaunchReports(machine, event);
 
   switch (event) {
     case LaunchEvent::kConfigure:
@@ -101,28 +130,18 @@ LaunchTransition NextLaunchState(const LaunchMachine& machine,
   return result;
 }
 
-const char* LaunchStateName(LaunchState state) {
-  switch (state) {
-    case LaunchState::kNotStarted:
+const char* LaunchPhaseName(LaunchPhase phase) {
+  switch (phase) {
+    case LaunchPhase::kNotStarted:
       return "NotStarted";
-    case LaunchState::kLoading:
+    case LaunchPhase::kLoading:
       return "Loading";
-    case LaunchState::kPaused:
+    case LaunchPhase::kPaused:
       return "Paused";
-    case LaunchState::kLaunching:
+    case LaunchPhase::kLaunching:
       return "Launching";
-    case LaunchState::kOutcomeReported:
-      return "OutcomeReported";
-    case LaunchState::kPausedNoStart:
-      return "PausedNoStart";
-    case LaunchState::kLaunchingNoStart:
-      return "LaunchingNoStart";
-    case LaunchState::kRunBeganNoStartNoPause:
-      return "RunBeganNoStartNoPause";
-    case LaunchState::kRunBeganNoPause:
-      return "RunBeganNoPause";
-    case LaunchState::kOutcomeReportedNoStart:
-      return "OutcomeReportedNoStart";
+    case LaunchPhase::kDone:
+      return "Done";
   }
   return "?";
 }

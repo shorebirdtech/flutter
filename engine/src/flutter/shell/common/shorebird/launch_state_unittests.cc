@@ -5,6 +5,7 @@
 #include "flutter/shell/common/shorebird/launch_state.h"
 
 #include <deque>
+#include <iterator>
 #include <set>
 #include <string>
 #include <tuple>
@@ -19,13 +20,51 @@ namespace testing {
 
 namespace {
 
-std::vector<LaunchState> AllStates() {
-  std::vector<LaunchState> states;
-  states.reserve(kLaunchStateCount);
-  for (int i = 0; i < kLaunchStateCount; ++i) {
-    states.push_back(static_cast<LaunchState>(i));
+// The ten states of the previous version of this machine, one enum value
+// each, and the phase and forwarded reports each is now. GoldenTable prints
+// them by these names, so its text is that version's table, unchanged.
+struct PreviousState {
+  const char* name;
+  LaunchPhase phase;
+  uint8_t forwarded;
+};
+
+constexpr uint8_t kStart = kStartForwarded;
+constexpr uint8_t kPaused = kPausedForwarded;
+
+constexpr PreviousState kPreviousStates[] = {
+    {"NotStarted", LaunchPhase::kNotStarted, 0},
+    {"Loading", LaunchPhase::kLoading, kStart},
+    {"Paused", LaunchPhase::kPaused, kStart | kPaused},
+    {"Launching", LaunchPhase::kLaunching, kStart | kPaused},
+    {"OutcomeReported", LaunchPhase::kDone, kStart},
+    {"PausedNoStart", LaunchPhase::kPaused, kPaused},
+    {"LaunchingNoStart", LaunchPhase::kLaunching, kPaused},
+    {"RunBeganNoStartNoPause", LaunchPhase::kLaunching, 0},
+    {"RunBeganNoPause", LaunchPhase::kLaunching, kStart},
+    {"OutcomeReportedNoStart", LaunchPhase::kDone, 0},
+};
+
+LaunchMachine WithLaunch(const PreviousState& state,
+                         bool configured = true,
+                         bool update_thread_started = false) {
+  LaunchMachine machine;
+  machine.phase = state.phase;
+  machine.forwarded = state.forwarded;
+  machine.configured = configured;
+  machine.update_thread_started = update_thread_started;
+  return machine;
+}
+
+// The previous version's name for a machine's launch, or "?" for a phase and
+// reports it had no state for.
+const char* PreviousName(const LaunchMachine& machine) {
+  for (const PreviousState& state : kPreviousStates) {
+    if (state.phase == machine.phase && state.forwarded == machine.forwarded) {
+      return state.name;
+    }
   }
-  return states;
+  return "?";
 }
 
 std::vector<LaunchEvent> AllEvents() {
@@ -130,8 +169,10 @@ struct GuardModel {
 
 struct MachineLess {
   bool operator()(const LaunchMachine& a, const LaunchMachine& b) const {
-    return std::make_tuple(a.launch, a.configured, a.update_thread_started) <
-           std::make_tuple(b.launch, b.configured, b.update_thread_started);
+    return std::make_tuple(a.phase, a.forwarded, a.configured,
+                           a.update_thread_started) <
+           std::make_tuple(b.phase, b.forwarded, b.configured,
+                           b.update_thread_started);
   }
 };
 
@@ -154,21 +195,21 @@ std::vector<LaunchMachine> ReachableMachines() {
 
 }  // namespace
 
-// The launch reports, for every (state, event) pair. A change to the
-// machine's behavior shows up here as a changed row. The update-thread
-// column is the same in every launch state, so this table holds it fixed
-// (configured, no thread yet) and UpdateThreadTable covers it.
+// The launch reports, for every (state, event) pair, as the previous
+// version of this machine spelled them out in a 10x7 table: this text is
+// unchanged from it, so the rules in launch_state.cc do exactly what that
+// table did. A change to the machine's behavior shows up here as a changed
+// row. EveryReachableStateIsInTheTable shows these ten are all the states
+// there are. The update-thread column is the same in every launch state, so
+// this table holds it fixed (configured, no thread yet) and UpdateThreadTable
+// covers it.
 TEST(LaunchStateTest, GoldenTable) {
   std::string table;
-  for (LaunchState state : AllStates()) {
+  for (const PreviousState& state : kPreviousStates) {
     for (LaunchEvent event : AllEvents()) {
-      LaunchMachine machine;
-      machine.launch = state;
-      machine.configured = true;
-      LaunchTransition transition = NextLaunchState(machine, event);
-      table += std::string(LaunchStateName(state)) + " + " +
-               LaunchEventName(event) + " -> " +
-               LaunchStateName(transition.next.launch) + " [" +
+      LaunchTransition transition = NextLaunchState(WithLaunch(state), event);
+      table += std::string(state.name) + " + " + LaunchEventName(event) +
+               " -> " + PreviousName(transition.next) + " [" +
                ActionsToString(transition.actions) + "]\n";
     }
   }
@@ -271,6 +312,20 @@ TEST(LaunchStateTest, GoldenTable) {
             "[thread]\n");
 }
 
+// Every (phase, forwarded) pair a process can reach is one of the ten states
+// GoldenTable prints, and each of the ten is reached: no state of the
+// machine is left out of the table, and the table lists none it can't be in.
+TEST(LaunchStateTest, EveryReachableStateIsInTheTable) {
+  std::set<std::pair<LaunchPhase, uint8_t>> reachable;
+  for (const LaunchMachine& machine : ReachableMachines()) {
+    EXPECT_STRNE(PreviousName(machine), "?")
+        << LaunchPhaseName(machine.phase) << " forwarded "
+        << static_cast<int>(machine.forwarded);
+    reachable.insert({machine.phase, machine.forwarded});
+  }
+  EXPECT_EQ(reachable.size(), std::size(kPreviousStates));
+}
+
 // The `Init` and update-thread latches, for every event. Only the run
 // outcomes touch the thread, and only Configure touches `configured`.
 TEST(LaunchStateTest, UpdateThreadTable) {
@@ -291,19 +346,19 @@ TEST(LaunchStateTest, UpdateThreadTable) {
       // then print it from one of them.
       uint32_t thread_actions = 0;
       LaunchMachine after;
-      for (LaunchState state : AllStates()) {
-        LaunchMachine machine;
-        machine.launch = state;
-        machine.configured = phase.configured;
-        machine.update_thread_started = phase.update_thread_started;
-        LaunchTransition transition = NextLaunchState(machine, event);
+      bool first = true;
+      for (const PreviousState& state : kPreviousStates) {
+        LaunchTransition transition = NextLaunchState(
+            WithLaunch(state, phase.configured, phase.update_thread_started),
+            event);
         uint32_t actions =
             transition.actions & (kStartUpdateThread | kUpdaterNotConfigured);
-        if (state == LaunchState::kNotStarted) {
+        if (first) {
           thread_actions = actions;
           after = transition.next;
+          first = false;
         }
-        EXPECT_EQ(actions, thread_actions) << LaunchStateName(state);
+        EXPECT_EQ(actions, thread_actions) << state.name;
         EXPECT_EQ(transition.next.configured, after.configured);
         EXPECT_EQ(transition.next.update_thread_started,
                   after.update_thread_started);
@@ -368,8 +423,7 @@ TEST(LaunchStateTest, MatchesTheGuardsItReplaced) {
       GuardModel guards = pair.second;
       uint32_t expected = guards.Apply(event);
       ASSERT_EQ(ActionsToString(transition.actions), ActionsToString(expected))
-          << LaunchStateName(pair.first.launch) << " + "
-          << LaunchEventName(event);
+          << PreviousName(pair.first) << " + " << LaunchEventName(event);
       Pair next = {transition.next, guards};
       if (seen.insert(next).second) {
         queue.push_back(next);
@@ -382,7 +436,7 @@ TEST(LaunchStateTest, MatchesTheGuardsItReplaced) {
   for (const Pair& pair : seen) {
     machines.insert(pair.first);
   }
-  EXPECT_EQ(machines.size(), 2u * kLaunchStateCount + 2u);
+  EXPECT_EQ(machines.size(), 2u * std::size(kPreviousStates) + 2u);
 }
 
 // No state is redundant: any two reachable states differ in what some
@@ -424,8 +478,7 @@ TEST(LaunchStateTest, EveryStateIsNeeded) {
         }
       }
       EXPECT_TRUE(distinguished)
-          << LaunchStateName(machines[i].launch) << " vs "
-          << LaunchStateName(machines[j].launch);
+          << PreviousName(machines[i]) << " vs " << PreviousName(machines[j]);
     }
   }
 }
@@ -447,8 +500,7 @@ TEST(LaunchStateTest, NothingToDoStaysNothingToDo) {
         queue.pop_front();
         LaunchTransition later = NextLaunchState(machine, event);
         EXPECT_EQ(later.actions, kNoAction)
-            << LaunchStateName(start.launch) << " -> "
-            << LaunchStateName(machine.launch) << " + "
+            << PreviousName(start) << " -> " << PreviousName(machine) << " + "
             << LaunchEventName(event);
         EXPECT_TRUE(later.next == machine);
         for (LaunchEvent other : AllEvents()) {
