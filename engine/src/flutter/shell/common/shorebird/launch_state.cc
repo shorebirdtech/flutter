@@ -26,11 +26,12 @@ LaunchTransition MoveTo(const LaunchMachine& machine,
   return {next, forward};
 }
 
-// Forwards `report` if it hasn't been, moving to `phase`.
+// Moves to `phase`, forwarding `report` (as `forward`), unless it was
+// already forwarded.
 LaunchTransition ForwardOnce(const LaunchMachine& machine,
+                             Phase phase,
                              LaunchReport report,
-                             uint32_t forward,
-                             Phase phase) {
+                             uint32_t forward) {
   if (machine.Forwarded(report)) {
     return AlreadyReported(machine);
   }
@@ -61,11 +62,12 @@ LaunchTransition NextLaunchReports(const LaunchMachine& machine,
       return AlreadyReported(machine);
 
     case LaunchEvent::kLaunchStart:
-      // NotStarted -> Loading, forward start. In any other phase the start
-      // was skipped (no start on this build's path): forward it now and stay,
-      // even after the outcome.
-      return ForwardOnce(machine, kStartForwarded, kForwardStart,
-                         phase == Phase::kNotStarted ? Phase::kLoading : phase);
+      // NotStarted -> Loading, forward start. In a later phase reached with
+      // no start forwarded (off the engine's path), forward it now and stay,
+      // even after the outcome. Otherwise it was already reported.
+      return ForwardOnce(machine,
+                         phase == Phase::kNotStarted ? Phase::kLoading : phase,
+                         kStartForwarded, kForwardStart);
 
     case LaunchEvent::kShellBuilt:
       // NotStarted or Loading -> Paused, forward paused. In Launching (a run
@@ -74,8 +76,9 @@ LaunchTransition NextLaunchReports(const LaunchMachine& machine,
         return AlreadyReported(machine);
       }
       return ForwardOnce(
-          machine, kPausedForwarded, kForwardPaused,
-          phase == Phase::kLaunching ? Phase::kLaunching : Phase::kPaused);
+          machine,
+          phase == Phase::kLaunching ? Phase::kLaunching : Phase::kPaused,
+          kPausedForwarded, kForwardPaused);
 
     case LaunchEvent::kRunBegin:
       // Any phase before Launching -> Launching, forward resumed.
