@@ -20,9 +20,10 @@ namespace shorebird {
 ///                                                         v (resumed)
 ///   Done <--RunSucceeded (success) or RunFailed (failure)-- Launching
 ///
-/// LaunchFailed (a patch that won't load, or no VM) goes to Done from any
-/// phase before it, forwarding failure. An add-to-app engine that is built
-/// and never run stays in Paused for the life of the process.
+/// Any outcome goes to Done from whatever phase the launch is in, not only
+/// from Launching: LaunchFailed (a patch that won't load, or no VM) forwards
+/// failure, RunSucceeded success, RunFailed failure. An add-to-app engine that
+/// is built and never run stays in Paused for the life of the process.
 ///
 /// Each report is forwarded at most once per process, and none after Done
 /// but a start not yet forwarded. Off the engine's path (a build that reports
@@ -45,8 +46,10 @@ enum class LaunchPhase : uint8_t {
 };
 
 /// The reports a phase doesn't imply were forwarded, as bits of
-/// `LaunchMachine::forwarded`. (Resumed is forwarded exactly when the phase
-/// is Launching, and an outcome exactly when it is Done.)
+/// `LaunchMachine::forwarded`. (Resumed is forwarded once the phase is
+/// Launching, and an outcome exactly when it is Done.) The rules rely on the
+/// phases that do imply one: Loading means start was forwarded, Paused that
+/// paused was; launch_state_unittests.cc checks every reachable state.
 enum LaunchReport : uint8_t {
   kStartForwarded = 1 << 0,
   /// Kept only before Done: after the outcome, paused is never forwarded.
@@ -121,6 +124,7 @@ struct alignas(4) LaunchMachine {
 
 // The Updater keeps one in a std::atomic and reads it without its lock, so the
 // atomic must not hide a lock of its own.
+static_assert(sizeof(LaunchMachine) == 4);
 static_assert(std::atomic<LaunchMachine>::is_always_lock_free);
 
 struct LaunchTransition {
