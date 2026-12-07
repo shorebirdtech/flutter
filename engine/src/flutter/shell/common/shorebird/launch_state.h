@@ -11,49 +11,47 @@
 namespace flutter {
 namespace shorebird {
 
-/// Where this process is in its launch, as far as the launch reports to the
-/// Rust updater go. One per process, held by `Updater`.
+/// How far this process's launch has got, as far as the launch reports to
+/// the Rust updater go. The engine's path, one report forwarded per step:
 ///
-/// The first five are the path the engine takes. The rest are reached only
-/// out of that order: a build with no launch start (`DART_SNAPSHOT_STATIC_LINK`
-/// builds report none), or calls made directly, as tests do. Each report is
-/// forwarded at most once per process, so a state is the set of reports
-/// already forwarded, and every one of these behaves differently from the
-/// others for some later event.
-enum class LaunchState : uint8_t {
+///   NotStarted --LaunchStart--> Loading --ShellBuilt--> Paused
+///                (start)                   (paused)       |
+///                                                         | RunBegin
+///                                                         v (resumed)
+///   Done <--RunSucceeded (success) or RunFailed (failure)-- Launching
+///
+/// LaunchFailed (a patch that won't load, or no VM) goes to Done from any
+/// phase before it, forwarding failure. An add-to-app engine that is built
+/// and never run stays in Paused for the life of the process.
+///
+/// Each report is forwarded at most once per process, and none after Done
+/// but a start not yet forwarded. Off the engine's path (a build that reports
+/// no start, `DART_SNAPSHOT_STATIC_LINK`; tests calling reports directly), a
+/// phase can be reached with an earlier report never forwarded, so
+/// `LaunchMachine` keeps which of those were.
+enum class LaunchPhase : uint8_t {
   /// Nothing reported yet.
   kNotStarted,
-  /// Launch start reported: the patch is armed while its snapshot is
+  /// Launch start forwarded: the patch is armed while its snapshot is
   /// resolved and loaded.
   kLoading,
-  /// The Shell is built and the breadcrumb cleared. An add-to-app engine may
-  /// stay here for the life of the process, never run.
+  /// The Shell is built and the breadcrumb cleared.
   kPaused,
-  /// `Engine::Run` began: the patch is armed again while the root isolate
-  /// launches.
+  /// `Engine::Run` began (resumed forwarded): the patch is armed again while
+  /// the root isolate launches.
   kLaunching,
-  /// An outcome (success or failure) is reported. Nothing further is
-  /// forwarded except the update-thread start.
-  kOutcomeReported,
-
-  // Off the engine's path: no launch start was reported first, or the Shell
-  // was not reported built before `Engine::Run` began.
-
-  /// Shell built with no launch start.
-  kPausedNoStart,
-  /// `Engine::Run` began with no launch start.
-  kLaunchingNoStart,
-  /// `Engine::Run` began before any start or Shell build was reported.
-  kRunBeganNoStartNoPause,
-  /// `Engine::Run` began after the start but before the Shell build was
-  /// reported.
-  kRunBeganNoPause,
-  /// An outcome is reported with no launch start; a start may still be
-  /// forwarded.
-  kOutcomeReportedNoStart,
+  /// An outcome (success or failure) is forwarded.
+  kDone,
 };
 
-inline constexpr int kLaunchStateCount = 10;
+/// The reports a phase doesn't imply were forwarded, as bits of
+/// `LaunchMachine::forwarded`. (Resumed is forwarded exactly when the phase
+/// is Launching, and an outcome exactly when it is Done.)
+enum LaunchReport : uint8_t {
+  kStartForwarded = 1 << 0,
+  /// Kept only before Done: after the outcome, paused is never forwarded.
+  kPausedForwarded = 1 << 1,
+};
 
 /// What happened, one per public `Updater` report (plus `Init` succeeding).
 enum class LaunchEvent : uint8_t {
@@ -93,19 +91,27 @@ enum LaunchAction : uint32_t {
   kUpdaterNotConfigured = 1 << 6,
 };
 
-/// The whole per-process machine. `configured` and `update_thread_started`
-/// are latches beside `launch`, not part of it: the launch reports advance
-/// whether or not `Init` succeeded, and the thread starts at most once
+/// The whole per-process machine: the launch's phase, the reports forwarded
+/// on the way, and two latches beside them. `configured` and
+/// `update_thread_started` are not part of the launch: the launch reports
+/// advance whether or not `Init` succeeded, and the thread starts at most once
 /// whatever the launch did.
 struct alignas(4) LaunchMachine {
-  LaunchState launch = LaunchState::kNotStarted;
+  LaunchPhase phase = LaunchPhase::kNotStarted;
+  /// `LaunchReport` bits.
+  uint8_t forwarded = 0;
   /// Some `Init` in this process succeeded.
   bool configured = false;
   /// The update thread was started (or auto-update was asked and was off).
   bool update_thread_started = false;
 
+  bool Forwarded(LaunchReport report) const {
+    return (forwarded & report) != 0;
+  }
+
   bool operator==(const LaunchMachine& other) const {
-    return launch == other.launch && configured == other.configured &&
+    return phase == other.phase && forwarded == other.forwarded &&
+           configured == other.configured &&
            update_thread_started == other.update_thread_started;
   }
   bool operator!=(const LaunchMachine& other) const {
@@ -123,12 +129,12 @@ struct LaunchTransition {
 };
 
 /// The machine's transition function. Pure: no I/O, no globals. Every
-/// (state, event) pair is defined; a pair with nothing to do returns the
-/// same state and no actions.
+/// (machine, event) pair is defined; a pair with nothing to do returns the
+/// same machine and no actions.
 LaunchTransition NextLaunchState(const LaunchMachine& machine,
                                  LaunchEvent event);
 
-const char* LaunchStateName(LaunchState state);
+const char* LaunchPhaseName(LaunchPhase phase);
 const char* LaunchEventName(LaunchEvent event);
 
 }  // namespace shorebird

@@ -165,14 +165,14 @@ struct AppConfig {
 ///
 /// ## The launch state machine
 ///
-/// All of the above is one machine per process (`launch_state.h`): a
-/// `LaunchState`, the `Init` and update-thread latches beside it, and a pure
-/// transition function, `NextLaunchState`, whose table says what each report
-/// does in each state. Each public report below is one event: it takes the
-/// state under a lock, applies the transition, and forwards what the
-/// transition says to, in order. A report the state says has nothing to do
-/// returns without taking the lock, so it never waits on another engine's
-/// report.
+/// All of the above is one machine per process (`launch_state.h`): the
+/// launch's `LaunchPhase` and the reports forwarded on the way, the `Init` and
+/// update-thread latches beside them, and a pure transition function,
+/// `NextLaunchState`, whose rules say what each report does in each phase. Each
+/// public report below is one event: it takes the state under a lock, applies
+/// the transition, and forwards what the transition says to, in order. A report
+/// the state says has nothing to do returns without taking the lock, so it
+/// never waits on another engine's report.
 ///
 /// Tests can call `ResetLaunchStateForTesting()` to start the machine over.
 class Updater {
