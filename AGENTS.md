@@ -42,7 +42,10 @@ on a future upstream rebase.
   run here (GitHub ignores nested workflow directories): leave them alone.
 - `.github/dependabot.yml` is ours: Dependabot security updates are on for the
   fork, version updates are off (`open-pull-requests-limit: 0`), and no
-  reviewers or labels are set. Keep our copy on an upstream rebase.
+  `allow` list is set. Keep our copy on an upstream rebase. A security update
+  PR that edits an upstream pubspec or workflow is fork diff: land it only for
+  a vulnerability that reaches Shorebird's builds or tools, and redo pubspec
+  bumps with `flutter update-packages` so the pinned versions stay consistent.
 
 ## Shorebird is a guest in the app
 

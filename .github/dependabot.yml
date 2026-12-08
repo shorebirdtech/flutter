@@ -1,9 +1,10 @@
 # Shorebird: this file is Shorebird's, not upstream's. Upstream's version
-# configures weekly GitHub Actions version updates that request review from
-# upstream Flutter staff and add their labels. Here Dependabot opens security
-# updates only (turned on in the repo's settings), with no reviewers or labels:
-# version updates would bump upstream's workflows and widen our diff with
-# upstream. On an upstream rebase, keep this file and drop upstream's changes.
+# configures weekly GitHub Actions version updates, and its `allow` list (which
+# also limits security updates) covers only actions/* and
+# google-github-actions/*. Ours turns version updates off and drops `allow`,
+# so security updates (turned on in the repo's settings, not here) cover every
+# action our workflows use. Version updates would bump upstream's workflows and
+# widen our diff with upstream. On an upstream rebase, keep this file.
 #
 # See Dependabot documentation for all configuration options:
 # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
