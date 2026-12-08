@@ -38,9 +38,11 @@ on a future upstream rebase.
 - Mark each new edit to an upstream file with a comment saying it's Shorebird's,
   what upstream does instead, and why we differ, so whoever rebases the fork
   onto upstream knows what to keep.
-- `.github/dependabot.yml` and the nested `engine/src/flutter/.github/workflows/`
-  are upstream's and never run here (Dependabot doesn't run on the fork, and
-  GitHub ignores nested workflow directories): leave them alone.
+- The nested `engine/src/flutter/.github/workflows/` are upstream's and never
+  run here (GitHub ignores nested workflow directories): leave them alone.
+- `.github/dependabot.yml` is ours: Dependabot security updates are on for the
+  fork, version updates are off (`open-pull-requests-limit: 0`), and no
+  reviewers or labels are set. Keep our copy on an upstream rebase.
 
 ## Shorebird is a guest in the app
 

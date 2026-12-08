@@ -1,3 +1,10 @@
+# Shorebird: this file is Shorebird's, not upstream's. Upstream's version
+# configures weekly GitHub Actions version updates that request review from
+# upstream Flutter staff and add their labels. Here Dependabot opens security
+# updates only (turned on in the repo's settings), with no reviewers or labels:
+# version updates would bump upstream's workflows and widen our diff with
+# upstream. On an upstream rebase, keep this file and drop upstream's changes.
+#
 # See Dependabot documentation for all configuration options:
 # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
 
@@ -7,20 +14,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    allow:
-      - dependency-name: "actions/*"
-      - dependency-name: "google-github-actions/*"
-    groups:
-      all-github-actions:
-        patterns: [ "*" ]
-    reviewers:
-      - "jmagman"
-      - "jtmcdole"
-    labels:
-      - "team-infra"
-      - "autosubmit"
-    # Updating patch versions for "github-actions" is too chatty.
-    # See https://github.com/flutter/flutter/issues/158350.
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-patch"]
+    # A limit of 0 turns off version updates; security updates still open.
+    open-pull-requests-limit: 0
