@@ -153,9 +153,8 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
   repo-wide `osv-scanner scan source -r` runs (not the `DEPS` scan above),
   each such directory has an `osv-scanner.toml` that ignores its Maven
   packages (osv-scanner reads the config only from the lockfile's own
-  directory). When
-  a rebase brings a new one, copy the same file beside it; don't bump the demo
-  apps' dependencies.
+  directory). When a rebase brings a new one, copy the same file beside it;
+  don't bump the demo apps' dependencies.
 
 ## Testing locally
 
