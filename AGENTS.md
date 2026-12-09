@@ -149,9 +149,11 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
 - `shorebird_third_party_scan.yml` scans the engine's `DEPS` against osv.dev;
   its alerts are in Security > Code scanning.
 - Upstream's example, benchmark and integration-test apps carry
-  `buildscript-gradle.lockfile`s whose dependencies are never shipped. Each
-  such directory has an `osv-scanner.toml` that ignores its Maven packages
-  (osv-scanner reads the config only from the lockfile's own directory). When
+  `buildscript-gradle.lockfile`s whose dependencies are never shipped. For
+  repo-wide `osv-scanner scan source -r` runs (not the `DEPS` scan above),
+  each such directory has an `osv-scanner.toml` that ignores its Maven
+  packages (osv-scanner reads the config only from the lockfile's own
+  directory). When
   a rebase brings a new one, copy the same file beside it; don't bump the demo
   apps' dependencies.
 
