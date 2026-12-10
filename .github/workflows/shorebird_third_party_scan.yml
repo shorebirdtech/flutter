@@ -1,7 +1,7 @@
 name: shorebird_third_party_scan
 
-# Scans the engine's third-party deps in DEPS against osv.dev and uploads the
-# results to Security > Code scanning.
+# Scans the engine's third-party deps in DEPS, and the repo's own lockfiles,
+# against osv.dev and uploads the results to Security > Code scanning.
 #
 # Upstream's copy (engine/src/flutter/.github/workflows/third_party_scan.yml,
 # deleted here) never ran: GitHub only reads workflows from the root
@@ -85,3 +85,66 @@ jobs:
       security-events: write
       actions: read
       contents: read
+
+  # Scans the repo's own lockfiles (pubspec.lock, Gradle, SwiftPM, ...), the
+  # scan an `osv-scanner scan source -r` over the repo does, under its own
+  # code-scanning category so it doesn't replace the DEPS results above.
+  lockfile-scan:
+    name: Lockfile vulnerability scanning
+    runs-on: ubuntu-latest
+    permissions:
+      # Needed to upload the SARIF results to the code scanning dashboard.
+      security-events: write
+      actions: read
+      contents: read
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Excluded: upstream's example, benchmark, integration-test and manual-test
+      # apps. Their lockfiles (e.g. 26 buildscript-gradle.lockfiles pinning
+      # Bouncy Castle, Guava, jose4j, JDOM, Commons Lang) cover only building
+      # those demo apps; nothing in them is built into the Flutter tool, the
+      # engine, customer apps or anything Shorebird ships. We keep upstream's
+      # pins rather than bump them (a diff on every rebase). osv-scanner matches
+      # exclude patterns against absolute paths, so the regex is anchored at
+      # the end rather than at the repo root.
+      - name: 🔎 Scan lockfiles
+        id: scan
+        uses: google/osv-scanner-action/osv-scanner-action@0a65f82af05cd58cf587827b0bb0489548c18346 # v2.7.0
+        with:
+          scan-args: |-
+            --output=results.json
+            --format=json
+            --recursive
+            --x-exclude=r:/(examples|dev/benchmarks|dev/integration_tests|dev/manual_tests|packages/[^/]+/example)$
+            ./
+        # Non-zero both when it finds vulnerabilities (reported below) and when
+        # the scan fails (checked next).
+        continue-on-error: true
+
+      - name: ✅ Check that the scan completed
+        if: ${{ steps.scan.outcome == 'failure' }}
+        run: |
+          if [ ! -s results.json ]; then
+            echo "::error::osv-scanner failed without writing results.json. See the scan step."
+            exit 1
+          fi
+
+      - name: 📝 Report
+        uses: google/osv-scanner-action/osv-reporter-action@0a65f82af05cd58cf587827b0bb0489548c18346 # v2.7.0
+        with:
+          scan-args: |-
+            --output=results.sarif
+            --new=results.json
+            --gh-annotations=false
+            --fail-on-vuln=false
+
+      - name: 📤 Upload to code scanning
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        with:
+          sarif_file: results.sarif
+          category: osv-scanner-lockfiles
