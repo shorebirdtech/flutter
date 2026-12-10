@@ -21,12 +21,20 @@ on:
       - engine/src/flutter/ci/scan_deps.py
       - engine/src/flutter/ci/compatibility_helper.py
       - .github/workflows/shorebird_third_party_scan.yml
+      # The lockfile-scan job's inputs.
+      - "**/pubspec.lock"
+      - "**/*.lockfile"
+      - "**/Package.resolved"
   pull_request:
     paths:
       - DEPS
       - engine/src/flutter/ci/scan_deps.py
       - engine/src/flutter/ci/compatibility_helper.py
       - .github/workflows/shorebird_third_party_scan.yml
+      # The lockfile-scan job's inputs.
+      - "**/pubspec.lock"
+      - "**/*.lockfile"
+      - "**/Package.resolved"
   # New advisories are published without DEPS changing.
   schedule:
     - cron: "0 9 * * 1"
@@ -86,9 +94,11 @@ jobs:
       actions: read
       contents: read
 
-  # Scans the repo's own lockfiles (pubspec.lock, Gradle, SwiftPM, ...), the
-  # scan an `osv-scanner scan source -r` over the repo does, under its own
-  # code-scanning category so it doesn't replace the DEPS results above.
+  # Scans the repo's own lockfiles, the scan an `osv-scanner scan source -r`
+  # over the repo does: today, after the exclusion below, that's the root pub
+  # workspace's pubspec.lock, plus any lockfile added later outside the
+  # excluded directories. Uploads under its own code-scanning category so it
+  # doesn't replace the DEPS results above.
   lockfile-scan:
     name: Lockfile vulnerability scanning
     runs-on: ubuntu-latest
@@ -118,6 +128,7 @@ jobs:
           scan-args: |-
             --output=results.json
             --format=json
+            --all-packages
             --recursive
             --x-exclude=r:/(examples|dev/benchmarks|dev/integration_tests|dev/manual_tests|packages/[^/]+/example)$
             ./
@@ -125,11 +136,22 @@ jobs:
         # the scan fails (checked next).
         continue-on-error: true
 
+      # A scan that reads too few packages (a failed scan, an exclusion that
+      # matches the root, a moved pubspec.lock) would upload empty results and
+      # mark every open alert in this category fixed. The root pubspec.lock
+      # alone had 178 packages on 2026-12-09; lower this if it shrinks.
       - name: ✅ Check that the scan completed
-        if: ${{ steps.scan.outcome == 'failure' }}
+        env:
+          MIN_PACKAGES: 100
         run: |
           if [ ! -s results.json ]; then
             echo "::error::osv-scanner failed without writing results.json. See the scan step."
+            exit 1
+          fi
+          count=$(python3 -c 'import json; print(sum(len(r.get("packages") or []) for r in json.load(open("results.json")).get("results") or []))')
+          echo "Scanned ${count} packages (minimum ${MIN_PACKAGES})."
+          if [ "${count}" -lt "${MIN_PACKAGES}" ]; then
+            echo "::error::Only ${count} packages were scanned; expected at least ${MIN_PACKAGES}. Check the scan step and the exclusion."
             exit 1
           fi
 
