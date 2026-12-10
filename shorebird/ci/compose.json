@@ -22,6 +22,7 @@
       "--x64-out-dir": "ci/host_release"
     },
     "artifacts": [
+      {"src": "FlutterMacOS.framework.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-release/FlutterMacOS.framework.zip"},
       {"src": "framework.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-release/framework.zip", "sbom": ["macos-arm64-release", "macos-x64-release"]},
       {"src": "FlutterMacOS.framework.dSYM.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64/FlutterMacOS.framework.dSYM.zip"}
     ]
@@ -50,6 +51,7 @@
     },
     "dst": "release/debug",
     "artifacts": [
+      {"src": "debug/FlutterMacOS.framework.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64/FlutterMacOS.framework.zip"},
       {"src": "debug/framework.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64/framework.zip"}
     ]
   },
@@ -76,6 +78,7 @@
     },
     "dst": "release/profile",
     "artifacts": [
+      {"src": "profile/FlutterMacOS.framework.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-profile/FlutterMacOS.framework.zip"},
       {"src": "profile/framework.zip", "dst": "flutter_infra_release/flutter/$engine/darwin-x64-profile/framework.zip"}
     ]
   },
