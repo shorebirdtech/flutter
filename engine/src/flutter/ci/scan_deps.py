@@ -144,8 +144,10 @@ def extract_deps(deps_file):
   problems = []
   for path in NOT_SHIPPED:
     if path not in deps:
-      print('::warning::NOT_SHIPPED in %s lists %s, which is not in DEPS. Remove it.' %
-            (os.path.basename(__file__), path))
+      print(
+          '::warning::NOT_SHIPPED in %s lists %s, which is not in DEPS. Remove it.' %
+          (os.path.basename(__file__), path)
+      )
   for path, dep in deps.items():
     # A git dep is a string, or a dict with a url (emsdk). CIPD and GCS
     # packages, dicts without one, are not supported.
