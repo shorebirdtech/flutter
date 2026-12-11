@@ -30,11 +30,17 @@ DEP_CLONE_DIR = CHECKOUT_ROOT + '/clone-test'
 DEPS = os.path.join(CHECKOUT_ROOT, 'DEPS')
 UPSTREAM_PREFIX = 'upstream_'
 
-# Git deps in DEPS that are not compiled into an engine we ship (libflutter.so,
-# Flutter.framework, FlutterMacOS.framework, flutter_windows.dll,
-# libflutter_linux_gtk.so), keyed by DEPS path, each with why. Every other git
-# dep needs an upstream_ var in DEPS; one with neither fails this script, so a
-# new dep is scanned or left out on purpose, never skipped silently.
+# This scan covers code shipped inside customer apps: the engine runtime
+# (libflutter.so, Flutter.framework, FlutterMacOS.framework,
+# flutter_windows.dll, libflutter_linux_gtk.so). Host tools distributed with
+# the SDK (impellerc, wasm-opt, the Dart SDK's dartdev packages) are out of
+# scope; a few host-only deps that upstream's DEPS already maps, like shaderc,
+# are scanned anyway.
+#
+# Git deps in DEPS that are not compiled into the engine runtime, keyed by DEPS
+# path, each with why. Every other git dep needs an upstream_ var in DEPS; one
+# with neither, or one whose upstream commit can't be resolved, fails this
+# script, so a dep is scanned or left out on purpose, never skipped silently.
 NOT_SHIPPED = {
     'engine/src/flutter/prebuilts/emsdk':
         'Emscripten toolchain for building CanvasKit; web only',
@@ -71,11 +77,11 @@ NOT_SHIPPED = {
     'engine/src/flutter/third_party/swiftshader':
         'software Vulkan for unit and golden tests (testonly targets)',
     'engine/src/flutter/third_party/updater':
-        'shorebirdtech/updater, our own code; Dependabot scans its Cargo deps in that repo',
+        'shorebirdtech/updater, our own code; shorebird_third_party_scan.yml scans its Cargo.lock at updater_rev',
     'engine/src/flutter/third_party/vulkan-deps':
         'holds only the DEPS and READMEs for the vulkan-deps/* entries',
     'engine/src/flutter/third_party/vulkan-deps/glslang/src':
-        'impellerc and shaderc, host shader compilers',
+        'host shader compiler code for impellerc (through shaderc, which is scanned only because upstream maps it)',
     'engine/src/flutter/third_party/vulkan-deps/lunarg-vulkantools/src':
         "ANGLE's Vulkan debug tooling; not in ANGLE's library targets",
     'engine/src/flutter/third_party/vulkan-deps/spirv-cross/src':
@@ -135,7 +141,11 @@ def extract_deps(deps_file):
   deps = local_scope.get('deps', {})
   deps_list = local_scope.get('vars')
   filtered_osv_deps = []
-  unmapped = []
+  problems = []
+  for path in NOT_SHIPPED:
+    if path not in deps:
+      print('::warning::NOT_SHIPPED in %s lists %s, which is not in DEPS. Remove it.' %
+            (os.path.basename(__file__), path))
   for path, dep in deps.items():
     # A git dep is a string, or a dict with a url (emsdk). CIPD and GCS
     # packages, dicts without one, are not supported.
@@ -149,12 +159,21 @@ def extract_deps(deps_file):
 
     dep_split = dep.rsplit('@', 1)
     if UPSTREAM_PREFIX + get_dep_name(dep_split[0]) not in deps_list:
-      unmapped.append(path)
+      problems.append(
+          'DEPS entry %s has no upstream_ var in DEPS and is not in NOT_SHIPPED in %s. '
+          'Add one or the other.' % (path, os.path.basename(__file__))
+      )
+      continue
     ancestor_result = get_common_ancestor([dep_split[0], dep_split[1]], deps_list)
     if ancestor_result:
       filtered_osv_deps.append({
           'package': {'name': ancestor_result[1], 'commit': ancestor_result[0]}
       })
+    else:
+      problems.append(
+          'Could not resolve the upstream commit of DEPS entry %s (%s); it is not scanned. '
+          'See the log above for the failed clone, fetch or merge-base.' % (path, dep)
+      )
 
   try:
     # Clean up cloned upstream dependency directory.
@@ -165,7 +184,7 @@ def extract_deps(deps_file):
   osv_result = {
       'packageSource': {'path': deps_file, 'type': 'lockfile'}, 'packages': filtered_osv_deps
   }
-  return osv_result, unmapped
+  return osv_result, problems
 
 
 def parse_readme():
@@ -357,6 +376,11 @@ def parse_args(args):
       help='Output osv-scanner compatible deps file.',
       default=os.path.join(CHECKOUT_ROOT, 'osv-lockfile.json')
   )
+  parser.add_argument(
+      '--problems',
+      type=str,
+      help='File to write each dep that was not scanned, one per line, for CI to report.',
+  )
 
   return parser.parse_args(args)
 
@@ -370,15 +394,17 @@ def write_manifest(deps, manifest_file):
 
 def main(argv):
   args = parse_args(argv)
-  deps, unmapped = extract_deps(args.deps)
+  deps, problems = extract_deps(args.deps)
   readme_deps = parse_readme()
+  # Write the lockfile even when there are problems, so the deps that did
+  # resolve are still scanned.
   write_manifest([deps, readme_deps], args.output)
-  for path in unmapped:
-    print(
-        '::error::DEPS entry %s has no upstream_ var in DEPS and is not in NOT_SHIPPED in %s. '
-        'Add one or the other.' % (path, os.path.basename(__file__))
-    )
-  return 1 if unmapped else 0
+  if args.problems:
+    with open(args.problems, 'w') as problems_file:
+      problems_file.writelines(problem + '\n' for problem in problems)
+  for problem in problems:
+    print('::error::' + problem)
+  return 1 if problems else 0
 
 
 if __name__ == '__main__':

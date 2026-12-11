@@ -14,6 +14,10 @@ vars = {
   'flutter_git': 'https://flutter.googlesource.com',
   'skia_git': 'https://skia.googlesource.com',
   'llvm_git': 'https://llvm.googlesource.com',
+  # shorebirdtech/dart-sdk. When this moves to a fork commit based on a
+  # different upstream Dart commit, move dart_revision below to that upstream
+  # commit too: engine/src/flutter/ci/scan_deps.py scans the fork at
+  # dart_revision, since CI can't clone the fork.
   "dart_sdk_revision": "c1d0b5a3626fce9f0356bea53a5dfd1dbc5ec7c5",
   "dart_sdk_git": "git@github.com:shorebirdtech/dart-sdk.git",
   "updater_git": "https://github.com/shorebirdtech/updater.git",
