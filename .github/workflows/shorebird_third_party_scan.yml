@@ -1,7 +1,8 @@
 name: shorebird_third_party_scan
 
-# Scans the engine's third-party deps in DEPS, and the repo's own lockfiles,
-# against osv.dev and uploads the results to Security > Code scanning.
+# Scans the engine's third-party deps in DEPS, the repo's own lockfiles, and
+# shorebirdtech/updater's Cargo.lock at the updater_rev DEPS pins, against
+# osv.dev and uploads the results to Security > Code scanning.
 #
 # Upstream's copy (engine/src/flutter/.github/workflows/third_party_scan.yml,
 # deleted here) never ran: GitHub only reads workflows from the root
@@ -47,23 +48,41 @@ jobs:
   extract-deps:
     name: Extract Dependencies
     runs-on: ubuntu-latest
+    outputs:
+      extract-outcome: ${{ steps.extract.outcome }}
+      problems: ${{ steps.problems.outputs.problems }}
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
+      # scan_deps.py exits 1 when a git dep has neither an upstream_ var nor a
+      # NOT_SHIPPED entry, or its upstream commit can't be resolved, but still
+      # writes the lockfile for the rest. Those deps are scanned anyway, and
+      # the report job fails the run after the scan.
       - name: 🔎 Extract deps and find upstream commits
-        run: python3 engine/src/flutter/ci/scan_deps.py --deps DEPS --output osv-lockfile.json
+        id: extract
+        continue-on-error: true
+        run: python3 engine/src/flutter/ci/scan_deps.py --deps DEPS --output osv-lockfile.json --problems scan-problems.txt
 
-      # scan_deps.py logs and skips any dep whose clone or merge-base fails,
-      # and still exits 0. Fail when too few deps reach the lockfile, so a
-      # broken extraction can't pass and mark existing alerts fixed.
-      # 51 of DEPS' git deps resolved on 2026-10-30; lower this if DEPS drops
-      # deps.
+      - name: 📝 Record extraction problems
+        id: problems
+        run: |
+          {
+            echo 'problems<<END_OF_PROBLEMS'
+            cat scan-problems.txt 2>/dev/null || true
+            echo 'END_OF_PROBLEMS'
+          } >> "$GITHUB_OUTPUT"
+
+      # Fail when too few deps reach the lockfile, so a broken extraction (the
+      # script crashing, or many deps failing to resolve at once) can't upload
+      # and mark existing alerts fixed.
+      # 59 of DEPS' git deps resolved on 2026-12-11 (the other 24 are in
+      # scan_deps.py's NOT_SHIPPED); lower this if DEPS drops deps.
       - name: ✅ Check enough deps were extracted
         env:
-          MIN_DEPS: 48
+          MIN_DEPS: 56
         run: |
           count=$(python3 -c 'import json; print(len(json.load(open("osv-lockfile.json"))["results"][0]["packages"]))')
           echo "Extracted ${count} deps from DEPS (minimum ${MIN_DEPS})."
@@ -93,6 +112,33 @@ jobs:
       security-events: write
       actions: read
       contents: read
+
+  # Fails the run, after the scan has uploaded, when scan_deps.py reported a
+  # dep it could not scan.
+  report:
+    name: Report unscanned deps
+    needs: [extract-deps, vuln-scan]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: ❌ Fail on unscanned deps
+        env:
+          EXTRACT_RESULT: ${{ needs.extract-deps.result }}
+          EXTRACT_OUTCOME: ${{ needs.extract-deps.outputs.extract-outcome }}
+          PROBLEMS: ${{ needs.extract-deps.outputs.problems }}
+        run: |
+          if [ "${EXTRACT_RESULT}" = "success" ] && [ "${EXTRACT_OUTCOME}" = "success" ]; then
+            echo "Every git dep in DEPS was scanned or is in NOT_SHIPPED."
+            exit 0
+          fi
+          if [ -n "${PROBLEMS}" ]; then
+            while IFS= read -r problem; do
+              [ -n "${problem}" ] && echo "::error::${problem}"
+            done <<< "${PROBLEMS}"
+          else
+            echo "::error::Extract Dependencies failed; see its log."
+          fi
+          exit 1
 
   # Scans the repo's own lockfiles, the scan an `osv-scanner scan source -r`
   # over the repo does: today, after the exclusion below, that's the root pub
@@ -170,3 +216,84 @@ jobs:
         with:
           sarif_file: results.sarif
           category: osv-scanner-lockfiles
+
+  # Scans shorebirdtech/updater's Cargo.lock (the whole Cargo workspace,
+  # including the Rust library built into the engine) at the updater_rev DEPS
+  # pins. Dependabot scans updater's default branch, which can differ from the
+  # pinned commit. Uploads under its own code-scanning category.
+  updater-scan:
+    name: Updater Cargo.lock vulnerability scanning
+    runs-on: ubuntu-latest
+    permissions:
+      # Needed to upload the SARIF results to the code scanning dashboard.
+      security-events: write
+      actions: read
+      contents: read
+    steps:
+      - name: 📚 Git Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: DEPS
+          sparse-checkout-cone-mode: false
+
+      - name: 📌 Read updater_rev from DEPS
+        id: rev
+        run: |
+          rev=$(python3 -c 's = {}; exec(open("DEPS").read(), {"Var": lambda n: s["vars"].get(n, ""), "deps_os": {}}, s); print(s["vars"]["updater_rev"])')
+          echo "updater_rev: ${rev}"
+          echo "rev=${rev}" >> "$GITHUB_OUTPUT"
+
+      - name: 📚 Updater Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: shorebirdtech/updater
+          ref: ${{ steps.rev.outputs.rev }}
+          path: updater
+          persist-credentials: false
+
+      - name: 🔎 Scan Cargo.lock
+        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+        with:
+          scan-args: |-
+            --output=results.json
+            --format=json
+            --all-packages
+            --lockfile=updater/Cargo.lock
+        # Non-zero both when it finds vulnerabilities (reported below) and when
+        # the scan fails (checked next).
+        continue-on-error: true
+
+      # A failed scan would upload empty results and mark every open alert in
+      # this category fixed. updater's Cargo.lock had 258 packages at
+      # 4e6cbdd4 (2026-12-11); lower this if it shrinks.
+      - name: ✅ Check that the scan completed
+        env:
+          MIN_PACKAGES: 150
+        run: |
+          if [ ! -s results.json ]; then
+            echo "::error::osv-scanner failed without writing results.json. See the scan step."
+            exit 1
+          fi
+          count=$(python3 -c 'import json; print(sum(len(r.get("packages") or []) for r in json.load(open("results.json")).get("results") or []))')
+          echo "Scanned ${count} packages (minimum ${MIN_PACKAGES})."
+          if [ "${count}" -lt "${MIN_PACKAGES}" ]; then
+            echo "::error::Only ${count} packages were scanned; expected at least ${MIN_PACKAGES}. Check the scan step and updater's Cargo.lock."
+            exit 1
+          fi
+
+      - name: 📝 Report
+        uses: google/osv-scanner-action/osv-reporter-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+        with:
+          scan-args: |-
+            --output=results.sarif
+            --new=results.json
+            --gh-annotations=false
+            --fail-on-vuln=false
+
+      - name: 📤 Upload to code scanning
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
+        with:
+          sarif_file: results.sarif
+          category: osv-scanner-updater
