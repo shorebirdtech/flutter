@@ -406,3 +406,67 @@ Future<void> shorebirdThrowInBackgroundIsolateWithErrorListener() async {
   errorPort.close();
   passMessage('done');
 }
+
+@pragma('vm:entry-point')
+void shorebirdThrowInRootIsolateWithErrorListener() {
+  final errorPort = ReceivePort();
+  Isolate.current.addErrorListener(errorPort.sendPort);
+  errorPort.listen((Object? _) {
+    Isolate.current.removeErrorListener(errorPort.sendPort);
+    errorPort.close();
+    passMessage('error_listener');
+  });
+  Timer.run(() {
+    throw StateError('root_listener_crash');
+  });
+}
+
+@pragma('vm:entry-point')
+void shorebirdThrowInRunZonedGuarded() {
+  var syncHandled = false;
+  runZonedGuarded(
+    () {
+      throw StateError('guarded_sync');
+    },
+    (Object error, StackTrace stack) {
+      syncHandled = true;
+    },
+  );
+  runZonedGuarded(
+    () {
+      Timer.run(() {
+        throw StateError('guarded_async');
+      });
+    },
+    (Object error, StackTrace stack) {
+      Timer.run(() {
+        passMessage('sync:$syncHandled,async:$error');
+      });
+    },
+  );
+}
+
+@pragma('vm:entry-point')
+void shorebirdThrowInRunZonedGuardedForwardedToRoot() {
+  runZonedGuarded(
+    () {
+      Timer.run(() {
+        throw StateError('forwarded_to_root');
+      });
+    },
+    (Object error, StackTrace stack) {
+      Zone.root.handleUncaughtError(error, stack);
+    },
+  );
+}
+
+@pragma('vm:entry-point')
+Future<void> shorebirdHandledIsolateRun() async {
+  try {
+    await Isolate.run<void>(() {
+      throw StateError('handled_worker_error');
+    });
+  } on StateError catch (_) {
+    passMessage('caught');
+  }
+}

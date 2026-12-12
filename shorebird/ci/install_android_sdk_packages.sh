@@ -3,28 +3,35 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-set -e
-
 # cspell:words cmdline sdkmanager Seekable
 
-# Installs Android SDK packages with sdkmanager, retrying a failed download.
+# Installs Android SDK packages, with an sdkmanager that checks its downloads.
 #
-# An install normally takes about 20 seconds. Its download from dl.google.com
-# has failed jobs that tested nothing: a corrupt NDK zip ("Error reading Zip
-# content from a SeekableByteChannel") failed shorebird_release_tests'
-# build_tests 4_5 in run 43264479347, and shorebird/shorebird's e2e.yaml the
-# same way (runs 41553186726, 43237646183). Each attempt gets a deadline, and
-# a failed attempt's scratch files (partial downloads, unpacked pieces) are
-# deleted, so the next one starts clean. A copy of shorebirdtech/shorebird's
-# scripts/install_android_sdk_packages.sh.
+# WORKAROUND: the sdkmanager on the runner images (cmdline-tools 20.0) takes a
+# connection that closes early for a finished download. It checks neither the
+# size nor the checksum, then fails with "Error reading Zip content from a
+# SeekableByteChannel", which has failed CI jobs that tested nothing.
+# cmdline-tools 24.0's sdkmanager rejects a cut-off download, so this puts 24.0
+# in place of the image's. It is a shell wrapper around Google's Android CLI,
+# which it downloads from dl.google.com on first use, at whatever version is
+# latest: the SHA-256 below pins the wrapper, not the downloader.
 #
+# Remove the replacement once the runner image's sdkmanager is this version or
+# newer: the script then does nothing for it, and says so in a notice.
+#
+# Gradle has its own copy of the old downloader, so a package a build needs
+# has to be installed here first.
+#
+# A copy of shorebirdtech/shorebird's scripts/install_android_sdk_packages.sh.
 # Not executable (analyze.dart allows only listed files to be), so run it
 # with bash.
 #
 # Usage: bash shorebird/ci/install_android_sdk_packages.sh <package> [package...]
 # e.g. bash shorebird/ci/install_android_sdk_packages.sh "ndk;28.2.13676358"
 
-if [[ -z "$ANDROID_HOME" ]]; then
+set -euo pipefail
+
+if [[ -z "${ANDROID_HOME:-}" ]]; then
     echo "❌ ANDROID_HOME is not set."
     exit 1
 fi
@@ -33,29 +40,63 @@ if [[ $# -eq 0 ]]; then
     exit 1
 fi
 
-sdkmanager="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-attempts=3
-# The slowest of 235 successful installs in shorebird's e2e took 207 seconds.
-deadline=5m
+tools_major=24
+tools_url="https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
+tools_sha256="c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3"
+tools="$ANDROID_HOME/cmdline-tools/latest"
 
+installed_major=$(sed -n 's/^Pkg\.Revision *= *\([0-9]*\).*/\1/p' \
+    "$tools/source.properties" 2>/dev/null || true)
+if [[ "${installed_major:-0}" -ge "$tools_major" ]]; then
+    if [[ ! -f "$tools/.installed-by-shorebird-ci" ]]; then
+        echo "::notice::The runner image has cmdline-tools $installed_major, so the workaround in $0 can go."
+    fi
+else
+    echo "Replacing cmdline-tools ${installed_major:-(none)} with $tools_major"
+    scratch=$(mktemp -d "$ANDROID_HOME/.cmdline-tools.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    # curl fails on a short or stalled download, and --retry starts it again.
+    curl --fail --silent --show-error --location \
+        --retry 4 --retry-all-errors --connect-timeout 20 \
+        --speed-limit 100000 --speed-time 30 \
+        --output "$scratch/tools.zip" "$tools_url"
+    echo "$tools_sha256  $scratch/tools.zip" | sha256sum --check --quiet
+    unzip -q "$scratch/tools.zip" -d "$scratch"
+    touch "$scratch/cmdline-tools/.installed-by-shorebird-ci"
+    mkdir -p "$(dirname "$tools")"
+    rm -rf "$tools"
+    mv "$scratch/cmdline-tools" "$tools"
+fi
+
+# sdkmanager exits 0 for a package it can't find, so what counts as installed
+# is the package.xml it writes, at the path the package's id names.
+missing=()
+find_missing() {
+    missing=()
+    local package
+    for package in "$@"; do
+        if [[ ! -f "$ANDROID_HOME/${package//;//}/package.xml" ]]; then
+            missing+=("$package")
+        fi
+    done
+}
+
+attempts=3
 for attempt in $(seq 1 "$attempts"); do
-    status=0
-    timeout --kill-after=10s "$deadline" "$sdkmanager" --install "$@" ||
-        status=$?
-    if [[ $status -eq 0 ]]; then
+    find_missing "$@"
+    if [[ ${#missing[@]} -eq 0 ]]; then
+        echo "✅ Installed: $*"
         exit 0
     fi
-    # 124 from the deadline, 137 if it then had to be killed.
-    if [[ $status -eq 124 || $status -eq 137 ]]; then
-        echo "⚠️ sdkmanager timed out after $deadline (attempt $attempt of $attempts)."
-    else
-        echo "⚠️ sdkmanager exited $status (attempt $attempt of $attempts)."
-    fi
-    # Where sdkmanager keeps downloads and unpacks them (which one depends on
-    # its version); a package moves into place only once unpacked.
-    rm -rf "${ANDROID_HOME}/.downloadIntermediates" "${ANDROID_HOME}/.temp" \
-        "${HOME}/.android/cache"
+    # The slowest of 235 successful installs took 207 seconds.
+    timeout --kill-after=10s 5m \
+        "$tools/bin/sdkmanager" --install "${missing[@]}" </dev/null ||
+        echo "⚠️ sdkmanager exited $? (attempt $attempt of $attempts)."
 done
 
-echo "❌ Could not install $* after $attempts attempts."
-exit 1
+find_missing "$@"
+if [[ ${#missing[@]} -gt 0 ]]; then
+    echo "❌ Could not install ${missing[*]} after $attempts attempts."
+    exit 1
+fi
+echo "✅ Installed: $*"

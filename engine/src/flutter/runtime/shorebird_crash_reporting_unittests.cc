@@ -276,6 +276,103 @@ TEST_F(ShorebirdCrashReportingTest,
   EXPECT_TRUE(mock_->crash_reports().empty());
 }
 
+TEST_F(ShorebirdCrashReportingTest, RootIsolateWithErrorListenerReportsOnce) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+
+  fml::AutoResetWaitableEvent latch;
+  std::string message;
+  AddNativeCallback("PassMessage",
+                    CREATE_NATIVE_ENTRY(([&](Dart_NativeArguments args) {
+                      message = tonic::DartConverter<std::string>::FromDart(
+                          Dart_GetNativeArgument(args, 0));
+                      latch.Signal();
+                    })));
+
+  Settings settings = CreateSettingsForFixture();
+  std::unique_ptr<Shell> shell = CreateShell(settings);
+  ASSERT_TRUE(shell->IsSetup());
+  auto config = RunConfiguration::InferFromSettings(settings);
+  config.SetEntrypoint("shorebirdThrowInRootIsolateWithErrorListener");
+  RunEngine(shell.get(), std::move(config));
+
+  latch.Wait();
+  DestroyShell(std::move(shell));
+
+  EXPECT_EQ(message, "error_listener");
+  ASSERT_EQ(mock_->crash_reports().size(), 1u);
+  EXPECT_GT(mock_->crash_reports()[0].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[0].signal, 0);
+}
+
+TEST_F(ShorebirdCrashReportingTest, RunZonedGuardedReportsSyncAndAsyncOnce) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+
+  fml::AutoResetWaitableEvent latch;
+  std::string message;
+  AddNativeCallback("PassMessage",
+                    CREATE_NATIVE_ENTRY(([&](Dart_NativeArguments args) {
+                      message = tonic::DartConverter<std::string>::FromDart(
+                          Dart_GetNativeArgument(args, 0));
+                      latch.Signal();
+                    })));
+
+  Settings settings = CreateSettingsForFixture();
+  std::unique_ptr<Shell> shell = CreateShell(settings);
+  ASSERT_TRUE(shell->IsSetup());
+  auto config = RunConfiguration::InferFromSettings(settings);
+  config.SetEntrypoint("shorebirdThrowInRunZonedGuarded");
+  RunEngine(shell.get(), std::move(config));
+
+  latch.Wait();
+  DestroyShell(std::move(shell));
+
+  EXPECT_EQ(message, "sync:true,async:Bad state: guarded_async");
+  ASSERT_EQ(mock_->crash_reports().size(), 2u);
+  EXPECT_GT(mock_->crash_reports()[0].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[0].signal, 0);
+  EXPECT_GT(mock_->crash_reports()[1].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[1].signal, 0);
+}
+
+TEST_F(ShorebirdCrashReportingTest, RunZonedGuardedForwardedToRootReportsOnce) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+  RunEntrypointUntilUnhandled("shorebirdThrowInRunZonedGuardedForwardedToRoot");
+
+  ASSERT_EQ(mock_->crash_reports().size(), 1u);
+  EXPECT_GT(mock_->crash_reports()[0].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[0].signal, 0);
+}
+
+TEST_F(ShorebirdCrashReportingTest, HandledIsolateRunSkipsReporting) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+
+  fml::AutoResetWaitableEvent latch;
+  std::string message;
+  AddNativeCallback("PassMessage",
+                    CREATE_NATIVE_ENTRY(([&](Dart_NativeArguments args) {
+                      message = tonic::DartConverter<std::string>::FromDart(
+                          Dart_GetNativeArgument(args, 0));
+                      latch.Signal();
+                    })));
+
+  Settings settings = CreateSettingsForFixture();
+  std::unique_ptr<Shell> shell = CreateShell(settings);
+  ASSERT_TRUE(shell->IsSetup());
+  auto config = RunConfiguration::InferFromSettings(settings);
+  config.SetEntrypoint("shorebirdHandledIsolateRun");
+  RunEngine(shell.get(), std::move(config));
+
+  latch.Wait();
+  DestroyShell(std::move(shell));
+
+  EXPECT_EQ(message, "caught");
+  EXPECT_TRUE(mock_->crash_reports().empty());
+}
+
 }  // namespace testing
 }  // namespace flutter
 
