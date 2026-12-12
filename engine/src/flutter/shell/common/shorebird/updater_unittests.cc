@@ -534,7 +534,7 @@ TEST(ParseVirtPcOffsetsTest, ParsesStandardAndCapsAtMaxFrames) {
       "*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***\n"
       "pid: 1, tid: 2, name 1.ui\n"
       "ignored header virt deadbeef\n";
-  for (size_t i = 0; i < 20; ++i) {
+  for (size_t i = 0; i < kMaxCrashFrames + 4; ++i) {
     char buf[128];
     std::snprintf(buf, sizeof(buf),
                   "    #%02zu abs 0000007f0000%04zx virt 000000000001%04zx "

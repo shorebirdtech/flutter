@@ -21,7 +21,7 @@ namespace shorebird {
 inline constexpr uint8_t kCrashImageRelease = 1;
 inline constexpr uint8_t kCrashImageVmcode = 2;
 inline constexpr uint8_t kCrashImageEngine = 3;
-inline constexpr size_t kMaxCrashFrames = 16;
+inline constexpr size_t kMaxCrashFrames = 64;
 
 /// Frames read from `Dart_GetStackTracePcOffsets` per crash. Frames in no
 /// image (VM stubs, deferred units) are dropped, so this reads more than

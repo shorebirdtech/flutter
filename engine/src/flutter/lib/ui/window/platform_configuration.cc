@@ -4,6 +4,7 @@
 
 #include "flutter/lib/ui/window/platform_configuration.h"
 
+#include <atomic>
 #include <cstring>
 
 #include "flutter/common/constants.h"
@@ -26,6 +27,9 @@ namespace {
 Dart_Handle ToByteData(const fml::Mapping& buffer) {
   return tonic::DartByteData::Create(buffer.GetMapping(), buffer.GetSize());
 }
+
+std::atomic<PlatformConfigurationNativeApi::FlutterErrorReporter>
+    g_flutter_error_reporter{nullptr};
 
 }  // namespace
 
@@ -579,6 +583,20 @@ void PlatformConfigurationNativeApi::ResetInternalState() {
       ->platform_configuration()
       ->client()
       ->ResetInternalState();
+}
+
+void PlatformConfigurationNativeApi::SetFlutterErrorReporter(
+    FlutterErrorReporter reporter) {
+  g_flutter_error_reporter.store(reporter, std::memory_order_release);
+}
+
+void PlatformConfigurationNativeApi::ReportFlutterError(
+    Dart_Handle exception,
+    Dart_Handle stack_trace) {
+  if (auto reporter =
+          g_flutter_error_reporter.load(std::memory_order_acquire)) {
+    reporter(exception, stack_trace);
+  }
 }
 
 namespace {
