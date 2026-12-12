@@ -414,9 +414,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-linux-x64.tar.gz',
-        'sha256sum': '49ec4ce9c65ede5e131c1d02f97b5e266ce609390ff9037cc9e8b01bb3398100',
-        'size_bytes': 265048399,
-        'generation': 1797011240671302,
+        'sha256sum': 'c70a65c5e1c9d26378fd823150febf3cebfc8dce4c092a3e130574f81ab53b0e',
+        'size_bytes': 265047029,
+        'generation': 1797056907832874,
       }
     ],
     'dep_type': 'gcs',
@@ -427,9 +427,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-linux-arm64.tar.gz',
-        'sha256sum': '913c0477e11e9878d2c47b5a13fb886cc33c7f1c6cd6c7539a92310e8a798b52',
-        'size_bytes': 261588211,
-        'generation': 1797011602495691,
+        'sha256sum': '5c95910ea01974c6825668472eb75d01f8aaf05514760da1606f8a2c6e37a282',
+        'size_bytes': 261584028,
+        'generation': 1797057301422560,
       }
     ],
     'dep_type': 'gcs',
@@ -440,9 +440,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-darwin-x64.tar.gz',
-        'sha256sum': '9c952675ddd0a2e3e9481587c2fe40f53e46343547cb9c987a2a723492ecbfb4',
-        'size_bytes': 237643900,
-        'generation': 1797011239091200,
+        'sha256sum': 'e24bc12fa80a1aae23e1253dd208bbc46b75eefc1e8f99e141fe802b555193b6',
+        'size_bytes': 237644812,
+        'generation': 1797057270684749,
       }
     ],
     'dep_type': 'gcs',
@@ -453,9 +453,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-darwin-arm64.tar.gz',
-        'sha256sum': 'b9924c5c4ef2857299f245111855e1ddddb9d8dc278d4950fbd82b24d00e2f1f',
-        'size_bytes': 234662512,
-        'generation': 1797010696194769,
+        'sha256sum': 'ff28877b9fe2e9f83c0e1e1cd98059aef519dc38a66bd0a3dd1379cbd2b55f39',
+        'size_bytes': 234664434,
+        'generation': 1797056603064435,
       }
     ],
     'dep_type': 'gcs',
@@ -466,9 +466,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-windows-x64.tar.gz',
-        'sha256sum': '5d95d29efa78724f8b142a03ea74adb2521869720fc5df00ddaccac30a3d4e12',
-        'size_bytes': 231074905,
-        'generation': 1797010831933250,
+        'sha256sum': 'fb3677e5e2ca6a5c5a1f29c96aeac89df8b8dcc25e793fc99bcffe5699e8a10b',
+        'size_bytes': 231076052,
+        'generation': 1797056722538352,
       }
     ],
     'dep_type': 'gcs',
@@ -479,9 +479,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-windows-arm64.tar.gz',
-        'sha256sum': '92271590efc53d099c1eed39ea2f3e5b24b525d946d15e684298368e3a39fd1c',
-        'size_bytes': 166596048,
-        'generation': 1797010990804996,
+        'sha256sum': '0be3f11d83fced3bef0a85e2eb63d3bd59c890c0207c7240d1c0b555acba5649',
+        'size_bytes': 166595695,
+        'generation': 1797056702718740,
       }
     ],
     'dep_type': 'gcs',
