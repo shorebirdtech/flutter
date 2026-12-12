@@ -17,7 +17,7 @@ vars = {
   "dart_sdk_revision": "c1d0b5a3626fce9f0356bea53a5dfd1dbc5ec7c5",
   "dart_sdk_git": "git@github.com:shorebirdtech/dart-sdk.git",
   "updater_git": "https://github.com/shorebirdtech/updater.git",
-  "updater_rev": "a4b4d6316991ca1e67f94a1dfd1010f451495f2d",
+  "updater_rev": "182f234fba6f6922edd2e2ce6b4228dc6ab17780",
   'dart_ai_rev': '9c96bfe5f091c9451eff5b59c9bffeb2e806b875',
   'skia_revision': '0e5d8d1be81b22f5529a41cf4810dd89b63527ba',
 
