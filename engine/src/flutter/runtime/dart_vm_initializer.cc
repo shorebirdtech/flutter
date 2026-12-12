@@ -86,15 +86,21 @@ void ReportShorebirdDartCrash(Dart_Handle exception_handle,
                       frame_count > 0 ? pc_offsets.data() : nullptr);
 }
 
-void ReportBackgroundIsolateException(Dart_Handle error) {
+void ReportIsolateUnhandledException(Dart_Handle error,
+                                     bool has_error_listener) {
   if (!Dart_IsUnhandledExceptionError(error)) {
     return;
   }
-  // Root and platform isolates run tonic::DartMessageHandler, which reports
-  // through ReportUnhandledException after Dart_HandleMessage returns.
-  if (auto* state = flutter::UIDartState::Current()) {
-    auto* isolate = static_cast<flutter::DartIsolate*>(state);
-    if (isolate->IsRootIsolate() || isolate->GetMessageHandlingTaskRunner()) {
+  // Worker isolates (e.g. Isolate.run(), compute()) attach an error listener to
+  // forward errors to their parent isolate. Skip non-root isolates with a
+  // listener so handled worker errors don't generate false crash reports.
+  // Root isolates still report here because crash SDKs attach isolate error
+  // listeners that clear the sticky error before Dart_HandleMessage returns.
+  if (has_error_listener) {
+    auto* state = flutter::UIDartState::Current();
+    const bool is_root_isolate =
+        state && static_cast<flutter::DartIsolate*>(state)->IsRootIsolate();
+    if (!is_root_isolate) {
       return;
     }
   }
@@ -103,8 +109,13 @@ void ReportBackgroundIsolateException(Dart_Handle error) {
 }
 
 void ReportUnhandledException(Dart_Handle exception_handle,
-                              Dart_Handle stack_trace_handle) {
-  ReportShorebirdDartCrash(exception_handle, stack_trace_handle);
+                              Dart_Handle stack_trace_handle,
+                              bool from_message_handler) {
+  // Unhandled exceptions from Dart_HandleMessage are already reported by
+  // ReportIsolateUnhandledException before Dart_HandleMessage returns.
+  if (!from_message_handler) {
+    ReportShorebirdDartCrash(exception_handle, stack_trace_handle);
+  }
   // Hooks.dart will call the error handler on PlatformDispatcher if it is
   // not null. If it is null, returns false, fall into the !handled branch
   // below and log.
@@ -169,7 +180,7 @@ void DartVMInitializer::Initialize(Dart_InitializeParams* params,
 
   fml::TimePoint::SetClockSource(flutter::DartTimelineTicksSinceEpoch);
   tonic::SetUnhandledExceptionReporter(&ReportUnhandledException);
-  Dart_SetUnhandledExceptionCallback(&ReportBackgroundIsolateException);
+  Dart_SetUnhandledExceptionCallback(&ReportIsolateUnhandledException);
   flutter::PlatformConfigurationNativeApi::SetFlutterErrorReporter(
       &ReportShorebirdDartCrash);
 }

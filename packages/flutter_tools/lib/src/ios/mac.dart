@@ -40,7 +40,10 @@ import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../plugins.dart';
 import '../project.dart';
+import '../shorebird/apple_native_build_cache_hook.dart';
+import '../shorebird/apple_native_shell_swapper.dart';
 import '../shorebird/ios_build_trace_session.dart';
+import '../shorebird/native_build_cache_session.dart';
 import 'application_package.dart';
 import 'code_signing.dart';
 import 'migrations/host_app_info_plist_migration.dart';
@@ -377,6 +380,8 @@ Future<XcodeBuildResult> buildXcodeProject({
     shorebirdTraceFilePath: buildInfo.shorebirdTraceFilePath,
     fileSystem: globals.fs,
     buildDirectoryPath: globals.fs.path.join(getBuildDirectory(), 'ios'),
+    projectDirectory: project.directory,
+    buildInfo: buildInfo,
   );
 
   traceSession?.onBeforePodInstall();
@@ -475,6 +480,56 @@ Future<XcodeBuildResult> buildXcodeProject({
       'CODE_SIGNING_REQUIRED=NO',
       'CODE_SIGNING_IDENTITY=""',
     ]);
+  }
+
+  Map<String, Object?>? nativeCacheArgs;
+  final NativeBuildCacheSession<Directory>? nativeCacheSession = startAppleNativeBuildCache(
+    target: buildAction == XcodeBuildAction.archive
+        ? AppleNativeShellTarget.ipa
+        : AppleNativeShellTarget.ios,
+    projectDirectory: project.directory,
+    buildInfo: buildInfo,
+    targetFile: targetOverride ?? globals.fs.path.join('lib', 'main.dart'),
+    outputDir: resolveIosNativeCacheOutputDir(
+      isArchive: buildAction == XcodeBuildAction.archive,
+      archiveBundleOutputPath: app.archiveBundleOutputPath,
+      buildSettings: buildSettings,
+      configuration: configuration,
+      hasWatchCompanion: hasWatchCompanion,
+      isSimulator: environmentType == EnvironmentType.simulator,
+      fileSystem: globals.fs,
+    ),
+    fileSystem: globals.fs,
+    platform: globals.platform,
+    processManager: globals.processManager,
+    logger: globals.logger,
+    codesign: codesign && environmentType == EnvironmentType.physical,
+    codesignIdentity: resolveAppleCodesignIdentity(<String?>[
+      autoSigningConfigs?['CODE_SIGN_IDENTITY'],
+      buildSettings['EXPANDED_CODE_SIGN_IDENTITY'],
+      buildSettings['CODE_SIGN_IDENTITY'],
+    ]),
+    sdkRoot: buildSettings['SDKROOT'],
+    configuration: configuration,
+    archs: resolveIosNativeCacheArchs(
+      activeArch: activeArch,
+      hasWatchCompanion: hasWatchCompanion,
+      environmentType: environmentType,
+      buildSettings: buildSettings,
+      artifacts: globals.artifacts!,
+    ),
+    appBundleName: buildSettings['WRAPPER_NAME'],
+    onTraceArgs: (Map<String, Object?> args) => nativeCacheArgs = args,
+  );
+  final Directory? restoredFromCache = await nativeCacheSession?.tryRestore();
+  if (restoredFromCache != null) {
+    traceSession?.finish(
+      buildTarget: 'ios',
+      printStatus: globals.printStatus,
+      outputArtifact: restoredFromCache,
+      nativeCacheArgs: nativeCacheArgs,
+    );
+    return XcodeBuildResult(success: true, output: restoredFromCache.path);
   }
 
   Status? buildSubStatus;
@@ -622,7 +677,6 @@ Future<XcodeBuildResult> buildXcodeProject({
       resultBundleDirectory: resultBundleDirectory,
       runXcresultTool: (List<String> args) => globals.processManager.run(args),
     );
-    traceSession?.finish(buildTarget: 'ios', printStatus: globals.printStatus);
 
     if (tempDir.existsSync()) {
       // Display additional warning and error message from xcresult bundle.
@@ -651,6 +705,11 @@ Future<XcodeBuildResult> buildXcodeProject({
     ErrorHandlingFileSystem.deleteIfExists(tempDir, recursive: true);
   }
   if (buildResult != null && buildResult.exitCode != 0) {
+    traceSession?.finish(
+      buildTarget: 'ios',
+      printStatus: globals.printStatus,
+      nativeCacheArgs: nativeCacheArgs,
+    );
     globals.printStatus('Failed to build iOS app');
     return XcodeBuildResult(
       success: false,
@@ -673,6 +732,11 @@ Future<XcodeBuildResult> buildXcodeProject({
       // The value of TARGET_BUILD_DIR is adjusted to accommodate for this effect.
       String? targetBuildDir = buildSettings['TARGET_BUILD_DIR'];
       if (targetBuildDir == null) {
+        traceSession?.finish(
+          buildTarget: 'ios',
+          printStatus: globals.printStatus,
+          nativeCacheArgs: nativeCacheArgs,
+        );
         globals.printError('Xcode build is missing expected TARGET_BUILD_DIR build setting.');
         return XcodeBuildResult(success: false);
       }
@@ -716,6 +780,13 @@ Future<XcodeBuildResult> buildXcodeProject({
         globals.printError('Archive succeeded but the expected xcarchive at $outputDir not found');
       }
     }
+    nativeCacheSession?.populate(outputDir == null ? null : globals.fs.directory(outputDir));
+    traceSession?.finish(
+      buildTarget: 'ios',
+      printStatus: globals.printStatus,
+      outputArtifact: outputDir == null ? null : globals.fs.directory(outputDir),
+      nativeCacheArgs: nativeCacheArgs,
+    );
     return XcodeBuildResult(
       success: true,
       output: outputDir,

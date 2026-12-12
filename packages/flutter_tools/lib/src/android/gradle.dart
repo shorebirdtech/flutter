@@ -35,6 +35,9 @@ import '../flutter_manifest.dart';
 import '../globals.dart' as globals;
 import '../project.dart';
 import '../shorebird/android_build_trace_session.dart';
+import '../shorebird/android_native_build_cache_hook.dart';
+import '../shorebird/android_native_shell_swapper.dart';
+import '../shorebird/native_build_cache_session.dart';
 import 'android_builder.dart';
 import 'android_sdk.dart';
 import 'android_studio.dart';
@@ -178,6 +181,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
     this._androidSdk,
   }) : _fileSystem = fileSystem,
        _logger = logger,
+       _platform = platform,
+       _processManager = processManager,
        _fileSystemUtils = FileSystemUtils(fileSystem: fileSystem, platform: platform),
        _processUtils = ProcessUtils(logger: logger, processManager: processManager);
 
@@ -190,6 +195,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
        _gradleUtils = androidContext.gradleUtils,
        _java = androidContext.java,
        _logger = toolContext.logger,
+       _platform = toolContext.platform,
+       _processManager = toolContext.processManager,
        _androidStudio = androidContext.androidStudio,
        _androidSdk = androidContext.androidSdk,
        _fileSystemUtils = toolContext.fileSystemUtils,
@@ -198,6 +205,8 @@ class AndroidGradleBuilder implements AndroidBuilder {
   final Analytics _analytics;
   final Java? _java;
   final Logger _logger;
+  final Platform _platform;
+  final ProcessManager _processManager;
   final FileSystem _fileSystem;
   final Artifacts _artifacts;
   final GradleUtils _gradleUtils;
@@ -514,6 +523,7 @@ To fix this, you can either:
     bool deferredComponentsEnabled = false,
     int retry = 0,
     @visibleForTesting int? maxRetries,
+    @visibleForTesting AndroidNativeShellSwapper? nativeCacheSwapper,
   }) async {
     if (!project.android.isSupportedVersion) {
       _exitWithUnsupportedProjectMessage(_logger.terminal, _analytics);
@@ -561,9 +571,49 @@ To fix this, you can either:
       androidBuildInfo,
       _fileSystem,
       project.android.buildDirectory,
+      projectDirectory: project.directory,
     );
 
     final BuildInfo buildInfo = androidBuildInfo.buildInfo;
+    Map<String, Object?>? nativeCacheArgs;
+    final NativeBuildCacheSession<File>? cacheSession = startAndroidNativeBuildCache(
+      project: project,
+      androidBuildInfo: androidBuildInfo,
+      target: target,
+      isBuildingBundle: isBuildingBundle,
+      outputDirectory: isBuildingBundle ? getBundleDirectory(project) : getApkDirectory(project),
+      fileSystem: _fileSystem,
+      platform: _platform,
+      processManager: _processManager,
+      logger: _logger,
+      androidSdk: _androidSdk,
+      java: _java,
+      isLocalEngine: _artifacts.localEngineInfo != null,
+      onTraceArgs: (Map<String, Object?> args) => nativeCacheArgs = args,
+      // ignore: invalid_use_of_visible_for_testing_member
+      swapper: nativeCacheSwapper,
+    );
+    final File? cachedArtifact = await cacheSession?.tryRestore();
+    if (cachedArtifact != null) {
+      if (!isBuildingBundle) {
+        cachedArtifact.parent
+            .childFile('${cachedArtifact.basename}.sha1')
+            .writeAsStringSync(calculateSha(cachedArtifact));
+      }
+      traceSession?.finish(
+        buildTarget: isBuildingBundle ? 'appbundle' : 'apk',
+        printStatus: _logger.printStatus,
+        outputArtifact: cachedArtifact,
+        nativeCacheArgs: nativeCacheArgs,
+      );
+      final appSize = ' (${getSizeAsPlatformMB(cachedArtifact.lengthSync())})';
+      _logger.printStatus(
+        '${_logger.terminal.successMark} '
+        'Built ${_fileSystem.path.relative(cachedArtifact.path)}$appSize',
+        color: TerminalColor.green,
+      );
+      return;
+    }
     final String assembleTask = isBuildingBundle
         ? getBundleTaskFor(buildInfo)
         : getAssembleTaskFor(buildInfo);
@@ -697,13 +747,14 @@ To fix this, you can either:
       );
     }
 
-    traceSession?.finish(
-      buildTarget: isBuildingBundle ? 'appbundle' : 'apk',
-      printStatus: _logger.printStatus,
-    );
-
     if (isBuildingBundle) {
       final File bundleFile = findBundleFile(project, buildInfo, _logger, _analytics);
+      traceSession?.finish(
+        buildTarget: 'appbundle',
+        printStatus: _logger.printStatus,
+        outputArtifact: bundleFile,
+        nativeCacheArgs: nativeCacheArgs,
+      );
 
       if ((buildInfo.mode == BuildMode.release) &&
           !(await _isAabStrippedOfDebugSymbols(
@@ -713,6 +764,7 @@ To fix this, you can either:
           ))) {
         throwToolExit(failedToStripDebugSymbolsErrorMessage);
       }
+      cacheSession?.populate(bundleFile);
 
       final appSize = (buildInfo.mode == BuildMode.debug)
           ? '' // Don't display the size when building a debug variant.
@@ -736,6 +788,8 @@ To fix this, you can either:
     final Directory apkDirectory = getApkDirectory(project);
 
     // Generate sha1 for every generated APKs.
+    File? singleApk;
+    var apkCount = 0;
     for (final File apkFile in apkFilesPaths.map(apkDirectory.childFile)) {
       if (!apkFile.existsSync()) {
         _exitWithExpectedFileNotFound(
@@ -763,7 +817,18 @@ To fix this, you can either:
       if (buildInfo.codeSizeDirectory != null) {
         await _performCodeSizeAnalysis('apk', apkFile, androidBuildInfo);
       }
+      singleApk = apkFile;
+      apkCount++;
     }
+    if (apkCount == 1) {
+      cacheSession?.populate(singleApk);
+    }
+    traceSession?.finish(
+      buildTarget: 'apk',
+      printStatus: _logger.printStatus,
+      outputArtifact: apkCount == 1 ? singleApk : null,
+      nativeCacheArgs: nativeCacheArgs,
+    );
   }
 
   // Checks whether AGP has successfully stripped debug symbols from native libraries
@@ -919,6 +984,7 @@ To fix this, you can either:
       androidBuildInfo,
       _fileSystem,
       project.android.buildDirectory,
+      projectDirectory: project.directory,
     );
 
     final String flutterRoot = _fileSystem.path.absolute(Cache.flutterRoot!);

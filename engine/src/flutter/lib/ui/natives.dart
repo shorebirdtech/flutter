@@ -124,6 +124,11 @@ typedef _ScheduleImmediateClosure = void Function(void Function());
 @pragma('vm:entry-point')
 _ScheduleImmediateClosure _getScheduleMicrotaskClosure() => _scheduleMicrotask;
 
+typedef _UncaughtZoneErrorObserver = void Function(Object error, StackTrace stackTrace);
+
+@pragma('vm:entry-point')
+_UncaughtZoneErrorObserver _getUncaughtZoneErrorObserver() => PlatformDispatcher.reportFlutterError;
+
 // Used internally to indicate whether the Engine is using Impeller for
 // rendering.
 @pragma('vm:entry-point')
