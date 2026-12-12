@@ -46,6 +46,7 @@ class BuildInfo {
     required this.treeShakeIcons,
     this.performanceMeasurementFile,
     this.shorebirdTraceFilePath,
+    this.nativeCache = false,
     this.shorebirdPublicKey,
     this.shorebirdReleaseVersion,
     this.shorebirdAppId,
@@ -98,6 +99,7 @@ class BuildInfo {
       dartDefines: dartDefines ?? this.dartDefines,
       dartExperiments: dartExperiments,
       performanceMeasurementFile: performanceMeasurementFile,
+      nativeCache: nativeCache,
       shorebirdPublicKey: shorebirdPublicKey,
       shorebirdReleaseVersion: shorebirdReleaseVersion,
       shorebirdAppId: shorebirdAppId,
@@ -200,6 +202,11 @@ class BuildInfo {
   /// Format JSON file here. Named `shorebird` to keep the fork's
   /// surface area visibly distinct from upstream Flutter.
   final String? shorebirdTraceFilePath;
+
+  /// Whether to reuse cached native build shells locally when native inputs
+  /// are unchanged. Not forwarded into build system defines or Gradle/Xcode
+  /// configs so toggling it never invalidates upstream build directories.
+  final bool nativeCache;
 
   /// Shorebird: the patch public key written into the generated shorebird.yaml,
   /// read from the `SHOREBIRD_PUBLIC_KEY` environment variable.
