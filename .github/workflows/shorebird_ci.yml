@@ -31,11 +31,17 @@ jobs:
   # ios-engine-build, android-engine-build): only when it touches DEPS,
   # engine/ or their workflows. Those are the only jobs that compile the PR's
   # engine sources; the Android and iOS tests above use the prebuilt engine.
+  # Release PRs always run engine-tests, so the release gate reads the
+  # engine unit tests on the exact commit that ships: a release that changes
+  # no DEPS or engine/ (its roll already did) would otherwise be read on a
+  # roll-branch commit nothing ran CI on. The release's own engine build
+  # covers the engine build jobs.
   changes:
     runs-on: ubuntu-latest
     outputs:
       tests: ${{ steps.filter.outputs.tests }}
       engine: ${{ steps.filter.outputs.engine }}
+      engine_tests: ${{ steps.filter.outputs.engine_tests }}
     steps:
       - id: filter
         env:
@@ -44,6 +50,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           # pulls/N/files stops at 3,000 files without saying so; a PR that
           # big (an upstream merge) runs the tests.
@@ -56,14 +63,21 @@ jobs:
           if [[ "$CHANGED_FILES" -ge 3000 ]]; then
             echo "tests=true" >> "$GITHUB_OUTPUT"
             echo "engine=true" >> "$GITHUB_OUTPUT"
+            echo "engine_tests=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
           if grep -qE '^(DEPS$|engine/|\.github/workflows/shorebird_(engine_tests|ios_engine_build|android_engine_build)\.yml$)' <<< "$files"; then
             echo "engine=true" >> "$GITHUB_OUTPUT"
+            echo "engine_tests=true" >> "$GITHUB_OUTPUT"
           else
             echo "No changes to DEPS or engine/; skipping the engine jobs."
             echo "engine=false" >> "$GITHUB_OUTPUT"
+            # See the comment above this job: release PRs always run
+            # engine-tests.
+            if [[ "$HEAD_REF" == release/* ]]; then
+              echo "engine_tests=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           if grep -qE '^(packages/|bin/|pubspec\.(yaml|lock)$|\.github/workflows/shorebird_ci\.yml$)' <<< "$files"; then
             echo "tests=true" >> "$GITHUB_OUTPUT"
@@ -221,7 +235,7 @@ jobs:
   # PRs could land with them pending or red (#316).
   engine-tests:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine_tests == 'true'
     uses: ./.github/workflows/shorebird_engine_tests.yml
     secrets: inherit
 
