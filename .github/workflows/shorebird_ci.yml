@@ -171,7 +171,8 @@ jobs:
             echo "tests=$tests"
             echo "engine=$engine"
             # See the comment above this job: release PRs always run engine-tests.
-            if [[ "$engine" == true || ( "$EVENT" == pull_request && "$HEAD_REF" == release/* ) ]]; then
+            # mac is true exactly on release PRs.
+            if [[ "$engine" == true || "$mac" == true ]]; then
               echo "engine_tests=true"
             else
               echo "engine_tests=false"
