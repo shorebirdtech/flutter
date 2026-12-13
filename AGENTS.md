@@ -112,6 +112,9 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
 - Engine CI is part of the required `ci` check: on PRs touching `DEPS`,
   `engine/` or the engine workflows themselves, `shorebird_ci.yml` calls `shorebird_engine_tests.yml`,
   `shorebird_ios_engine_build.yml` and `shorebird_android_engine_build.yml`.
+  Release PRs (head branch `release/*`) always run the engine unit tests, so
+  the release gate reads them on the commit that ships, even when the release
+  changes no `DEPS` or `engine/` (its roll already did).
   The Android build compiles `libflutter.so` (with the updater) and the Java
   embedding; the Android tests and smoke test use the prebuilt engine in
   `engine.version` and compile no engine sources.
