@@ -47,6 +47,11 @@ jobs:
   # ios-engine-build, android-engine-build): only when it touches DEPS,
   # engine/ or their workflows. Those are the only jobs that compile the PR's
   # engine sources; the Android and iOS tests above use the prebuilt engine.
+  # Release PRs always run engine-tests, so the release gate reads the
+  # engine unit tests on the exact commit that ships: a release that changes
+  # no DEPS or engine/ (its roll already did) would otherwise be read on a
+  # roll-branch commit nothing ran CI on. The release's own engine build
+  # covers the engine build jobs.
   # ios-engine-build skips a PR whose engine changes are all in another
   # platform's directory (shell/platform/{android,linux,windows,fuchsia}).
   changes:
@@ -54,6 +59,7 @@ jobs:
     outputs:
       tests: ${{ steps.filter.outputs.tests }}
       engine: ${{ steps.filter.outputs.engine }}
+      engine_tests: ${{ steps.filter.outputs.engine_tests }}
       ios_tests: ${{ steps.filter.outputs.ios_tests }}
       ios_engine: ${{ steps.filter.outputs.ios_engine }}
       mac_android: ${{ steps.filter.outputs.mac_android }}
@@ -164,6 +170,13 @@ jobs:
           {
             echo "tests=$tests"
             echo "engine=$engine"
+            # See the comment above this job: release PRs always run engine-tests.
+            # mac is true exactly on release PRs.
+            if [[ "$engine" == true || "$mac" == true ]]; then
+              echo "engine_tests=true"
+            else
+              echo "engine_tests=false"
+            fi
             echo "ios_tests=$ios_tests"
             echo "ios_engine=$ios_engine"
             echo "mac_android=$mac_android"
@@ -402,7 +415,7 @@ jobs:
   # PRs could land with them pending or red (#316).
   engine-tests:
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine_tests == 'true'
     uses: ./.github/workflows/shorebird_engine_tests.yml
     secrets:
       DART_SDK_DEPLOY_KEY: ${{ secrets.DART_SDK_DEPLOY_KEY }}
