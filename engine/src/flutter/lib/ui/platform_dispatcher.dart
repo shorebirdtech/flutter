@@ -656,6 +656,16 @@ class PlatformDispatcher {
   @Native<Void Function()>(symbol: 'PlatformConfigurationNativeApi::ResetInternalState')
   external static void _resetInternalState();
 
+  /// Reports a framework error to the engine crash reporter, if enabled.
+  static void reportFlutterError(Object exception, StackTrace? stackTrace) {
+    _reportFlutterError(exception, stackTrace);
+  }
+
+  @Native<Void Function(Handle, Handle)>(
+    symbol: 'PlatformConfigurationNativeApi::ReportFlutterError',
+  )
+  external static void _reportFlutterError(Object exception, StackTrace? stackTrace);
+
   // Called from the engine, via hooks.dart
   void _reportTimings(List<int> timings) {
     assert(timings.length % FrameTiming._dataLength == 0);

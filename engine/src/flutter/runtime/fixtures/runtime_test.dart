@@ -336,7 +336,7 @@ int _throwDeep(int depth) {
 @pragma('vm:entry-point')
 void shorebirdThrowDeepStackTrace() {
   Timer.run(() {
-    _throwDeep(20);
+    _throwDeep(70);
   });
 }
 
@@ -365,4 +365,44 @@ void shorebirdThrowWithOnErrorHandled() {
   Timer.run(() {
     throw StateError('coexist');
   });
+}
+
+@pragma('vm:entry-point')
+void shorebirdReportFlutterError() {
+  try {
+    throw StateError('flutter_error');
+  } catch (error, stackTrace) {
+    PlatformDispatcher.reportFlutterError(error, stackTrace);
+  }
+  PlatformDispatcher.reportFlutterError(StateError('null_stack'), null);
+  passMessage('done');
+}
+
+void _bgIsolateThrow(Object? _) {
+  throw StateError('bg_isolate_crash');
+}
+
+@pragma('vm:entry-point')
+Future<void> shorebirdThrowInBackgroundIsolate() async {
+  final exitPort = ReceivePort();
+  await Isolate.spawn<Object?>(_bgIsolateThrow, null, onExit: exitPort.sendPort);
+  await exitPort.first;
+  exitPort.close();
+  passMessage('done');
+}
+
+@pragma('vm:entry-point')
+Future<void> shorebirdThrowInBackgroundIsolateWithErrorListener() async {
+  final exitPort = ReceivePort();
+  final errorPort = ReceivePort();
+  await Isolate.spawn<Object?>(
+    _bgIsolateThrow,
+    null,
+    onExit: exitPort.sendPort,
+    onError: errorPort.sendPort,
+  );
+  await exitPort.first;
+  exitPort.close();
+  errorPort.close();
+  passMessage('done');
 }
