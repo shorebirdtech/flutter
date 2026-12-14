@@ -30,6 +30,8 @@ class RootIsolateToken {
 abstract class PlatformDispatcher {
   static PlatformDispatcher get instance => engine.EnginePlatformDispatcher.instance;
 
+  static void reportFlutterError(Object exception, StackTrace? stackTrace) {}
+
   VoidCallback? get onPlatformConfigurationChanged;
   set onPlatformConfigurationChanged(VoidCallback? callback);
 

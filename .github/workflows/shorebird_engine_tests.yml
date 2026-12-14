@@ -210,10 +210,12 @@ jobs:
       # holds the Shell's Shorebird boot-flow tests. licenses_cpp_testrunner
       # covers Shorebird's --package_licenses_path (shorebird/sbom).
       # assets_unittests holds the patch asset resolver's tests
-      # (assets/shorebird_asset_resolver_unittests.cc).
+      # (assets/shorebird_asset_resolver_unittests.cc). runtime_unittests
+      # holds the Dart/Flutter crash reporting tests
+      # (runtime/shorebird_crash_reporting_unittests.cc).
       - name: 🔨 Build
         id: build
-        run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests assets_unittests flutter/shell/platform/linux:flutter_linux_sources flutter/tools/licenses_cpp:licenses_cpp_testrunner
+        run: ninja -C out/host_profile_unopt shorebird_unittests shell_unittests assets_unittests runtime_unittests flutter/shell/platform/linux:flutter_linux_sources flutter/tools/licenses_cpp:licenses_cpp_testrunner
         working-directory: engine/src
 
       # From exe.unstripped/, where run_tests.py (the release's engine tests)
@@ -240,6 +242,10 @@ jobs:
 
       - name: 🧪 Run Shorebird shell_unittests
         run: ./out/host_profile_unopt/shell_unittests '--gtest_filter=*Shorebird*'
+        working-directory: engine/src
+
+      - name: 🧪 Run Shorebird runtime_unittests
+        run: ./out/host_profile_unopt/runtime_unittests '--gtest_filter=*Shorebird*'
         working-directory: engine/src
 
       # The format and clang-tidy checks below only look at files changed

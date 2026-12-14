@@ -202,6 +202,80 @@ TEST_F(ShorebirdCrashReportingTest, ReportsBeforePlatformDispatcherOnError) {
   }
 }
 
+TEST_F(ShorebirdCrashReportingTest, ReportFlutterErrorBridgesToUpdater) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+
+  fml::AutoResetWaitableEvent latch;
+  AddNativeCallback(
+      "PassMessage",
+      CREATE_NATIVE_ENTRY(([&](Dart_NativeArguments) { latch.Signal(); })));
+
+  Settings settings = CreateSettingsForFixture();
+  std::unique_ptr<Shell> shell = CreateShell(settings);
+  ASSERT_TRUE(shell->IsSetup());
+  auto config = RunConfiguration::InferFromSettings(settings);
+  config.SetEntrypoint("shorebirdReportFlutterError");
+  RunEngine(shell.get(), std::move(config));
+
+  latch.Wait();
+  DestroyShell(std::move(shell));
+
+  ASSERT_EQ(mock_->crash_reports().size(), 2u);
+  EXPECT_GT(mock_->crash_reports()[0].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[0].signal, 0);
+  EXPECT_GT(mock_->crash_reports()[1].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[1].signal, 0);
+  EXPECT_TRUE(mock_->crash_reports()[1].pc_offsets.empty());
+}
+
+TEST_F(ShorebirdCrashReportingTest, BackgroundIsolateExceptionReportsOnce) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+
+  fml::AutoResetWaitableEvent latch;
+  AddNativeCallback(
+      "PassMessage",
+      CREATE_NATIVE_ENTRY(([&](Dart_NativeArguments) { latch.Signal(); })));
+
+  Settings settings = CreateSettingsForFixture();
+  std::unique_ptr<Shell> shell = CreateShell(settings);
+  ASSERT_TRUE(shell->IsSetup());
+  auto config = RunConfiguration::InferFromSettings(settings);
+  config.SetEntrypoint("shorebirdThrowInBackgroundIsolate");
+  RunEngine(shell.get(), std::move(config));
+
+  latch.Wait();
+  DestroyShell(std::move(shell));
+
+  ASSERT_EQ(mock_->crash_reports().size(), 1u);
+  EXPECT_GT(mock_->crash_reports()[0].exception_class_id, 0);
+  EXPECT_EQ(mock_->crash_reports()[0].signal, 0);
+}
+
+TEST_F(ShorebirdCrashReportingTest,
+       BackgroundIsolateWithErrorListenerSkipsCallback) {
+  mock_->set_crash_reporting_enabled(true);
+  mock_->set_current_boot_patch_number(0);
+
+  fml::AutoResetWaitableEvent latch;
+  AddNativeCallback(
+      "PassMessage",
+      CREATE_NATIVE_ENTRY(([&](Dart_NativeArguments) { latch.Signal(); })));
+
+  Settings settings = CreateSettingsForFixture();
+  std::unique_ptr<Shell> shell = CreateShell(settings);
+  ASSERT_TRUE(shell->IsSetup());
+  auto config = RunConfiguration::InferFromSettings(settings);
+  config.SetEntrypoint("shorebirdThrowInBackgroundIsolateWithErrorListener");
+  RunEngine(shell.get(), std::move(config));
+
+  latch.Wait();
+  DestroyShell(std::move(shell));
+
+  EXPECT_TRUE(mock_->crash_reports().empty());
+}
+
 }  // namespace testing
 }  // namespace flutter
 

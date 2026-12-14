@@ -14,6 +14,7 @@
 #include "flutter/fml/trace_event.h"
 #include "flutter/lib/ui/ui_dart_state.h"
 #include "flutter/lib/ui/window/platform_configuration.h"
+#include "flutter/runtime/dart_isolate.h"
 #include "flutter/shell/common/shorebird/updater.h"
 #include "third_party/tonic/converter/dart_converter.h"
 #include "third_party/tonic/logging/dart_error.h"
@@ -52,15 +53,21 @@ void ReportShorebirdDartCrash(Dart_Handle exception_handle,
   if (!updater.IsCrashReportingEnabled()) {
     return;
   }
-  const int32_t exception_class_id = Dart_GetExceptionClassId(exception_handle);
+  const int32_t exception_class_id =
+      (!Dart_IsNull(exception_handle) && !Dart_IsError(exception_handle))
+          ? Dart_GetExceptionClassId(exception_handle)
+          : 0;
   namespace sb = flutter::shorebird;
   static_assert(sb::kDartFrameImageIsolate == Dart_StackFrameImage_Isolate);
   static_assert(sb::kDartFrameImageBase == Dart_StackFrameImage_Base);
   std::array<uint64_t, sb::kMaxRawCrashFrames> raw_offsets;
   std::array<uint8_t, sb::kMaxRawCrashFrames> raw_images;
-  const intptr_t raw_count = Dart_GetStackTracePcOffsets(
-      stack_trace_handle, raw_offsets.data(), raw_images.data(),
-      static_cast<intptr_t>(sb::kMaxRawCrashFrames));
+  intptr_t raw_count = 0;
+  if (!Dart_IsNull(stack_trace_handle) && !Dart_IsError(stack_trace_handle)) {
+    raw_count = Dart_GetStackTracePcOffsets(
+        stack_trace_handle, raw_offsets.data(), raw_images.data(),
+        static_cast<intptr_t>(sb::kMaxRawCrashFrames));
+  }
   // The VM says which image each frame's code is in, but can't tell an
   // Android patch (a full snapshot with no base) from a release, so it
   // reports the isolate's own snapshot. That is the patch when one is
@@ -77,6 +84,22 @@ void ReportShorebirdDartCrash(Dart_Handle exception_handle,
   updater.ReportCrash(exception_class_id, /*signal=*/0, frame_count,
                       frame_count > 0 ? image_kinds.data() : nullptr,
                       frame_count > 0 ? pc_offsets.data() : nullptr);
+}
+
+void ReportBackgroundIsolateException(Dart_Handle error) {
+  if (!Dart_IsUnhandledExceptionError(error)) {
+    return;
+  }
+  // Root and platform isolates run tonic::DartMessageHandler, which reports
+  // through ReportUnhandledException after Dart_HandleMessage returns.
+  if (auto* state = flutter::UIDartState::Current()) {
+    auto* isolate = static_cast<flutter::DartIsolate*>(state);
+    if (isolate->IsRootIsolate() || isolate->GetMessageHandlingTaskRunner()) {
+      return;
+    }
+  }
+  ReportShorebirdDartCrash(Dart_ErrorGetException(error),
+                           Dart_ErrorGetStackTrace(error));
 }
 
 void ReportUnhandledException(Dart_Handle exception_handle,
@@ -146,6 +169,9 @@ void DartVMInitializer::Initialize(Dart_InitializeParams* params,
 
   fml::TimePoint::SetClockSource(flutter::DartTimelineTicksSinceEpoch);
   tonic::SetUnhandledExceptionReporter(&ReportUnhandledException);
+  Dart_SetUnhandledExceptionCallback(&ReportBackgroundIsolateException);
+  flutter::PlatformConfigurationNativeApi::SetFlutterErrorReporter(
+      &ReportShorebirdDartCrash);
 }
 
 void DartVMInitializer::Cleanup() {
@@ -168,6 +194,8 @@ void DartVMInitializer::Cleanup() {
   // Dart-owned threads to shut down.  If one of those threads invokes an engine
   // callback that calls LogDartTimelineEvent while the Dart_Cleanup thread owns
   // the lock, then Dart_Cleanup would deadlock.
+  Dart_SetUnhandledExceptionCallback(nullptr);
+  flutter::PlatformConfigurationNativeApi::SetFlutterErrorReporter(nullptr);
   gDartInitialized = false;
 
   char* error = Dart_Cleanup();
