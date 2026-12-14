@@ -18,10 +18,10 @@ vars = {
   # different upstream Dart commit, move dart_revision below to that upstream
   # commit too: engine/src/flutter/ci/scan_deps.py scans the fork at
   # dart_revision, since CI can't clone the fork.
-  "dart_sdk_revision": "cae5f446b979011c8812da66585ba3c84e8e5a48",
+  "dart_sdk_revision": "dfaacec68d7cbe7fdd5cbea44f338ade6b0a6eb4",
   "dart_sdk_git": "git@github.com:shorebirdtech/dart-sdk.git",
   "updater_git": "https://github.com/shorebirdtech/updater.git",
-  "updater_rev": "182f234fba6f6922edd2e2ce6b4228dc6ab17780",
+  "updater_rev": "51ebed3cadd195fa1a4e21da37d60413a321a38b",
   'dart_ai_rev': '9c96bfe5f091c9451eff5b59c9bffeb2e806b875',
   'skia_revision': '0e5d8d1be81b22f5529a41cf4810dd89b63527ba',
 
@@ -414,9 +414,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-linux-x64.tar.gz',
-        'sha256sum': 'c70a65c5e1c9d26378fd823150febf3cebfc8dce4c092a3e130574f81ab53b0e',
-        'size_bytes': 265047029,
-        'generation': 1797056907832874,
+        'sha256sum': '59c416088b04dd8e2ed8fec8b97af3299ede5e3c96005ed1c625559879bfddee',
+        'size_bytes': 265050337,
+        'generation': 1797276448778820,
       }
     ],
     'dep_type': 'gcs',
@@ -427,9 +427,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-linux-arm64.tar.gz',
-        'sha256sum': '5c95910ea01974c6825668472eb75d01f8aaf05514760da1606f8a2c6e37a282',
-        'size_bytes': 261584028,
-        'generation': 1797057301422560,
+        'sha256sum': '2a026f3ac8a968b687bec82539dac691bea2c6b4b673e9e723855369519c633e',
+        'size_bytes': 261586795,
+        'generation': 1797276720097039,
       }
     ],
     'dep_type': 'gcs',
@@ -440,9 +440,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-darwin-x64.tar.gz',
-        'sha256sum': 'e24bc12fa80a1aae23e1253dd208bbc46b75eefc1e8f99e141fe802b555193b6',
-        'size_bytes': 237644812,
-        'generation': 1797057270684749,
+        'sha256sum': 'cfbc04bade03b38a7d5a64b62310fca68329176dd41f3ad909dc9892870abfbe',
+        'size_bytes': 237642373,
+        'generation': 1797276387177410,
       }
     ],
     'dep_type': 'gcs',
@@ -453,9 +453,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-darwin-arm64.tar.gz',
-        'sha256sum': 'ff28877b9fe2e9f83c0e1e1cd98059aef519dc38a66bd0a3dd1379cbd2b55f39',
-        'size_bytes': 234664434,
-        'generation': 1797056603064435,
+        'sha256sum': 'fe40821400dc9ebe23b1132863f6952cff7090cc60572906009aac26ba9e334b',
+        'size_bytes': 234661155,
+        'generation': 1797275824641316,
       }
     ],
     'dep_type': 'gcs',
@@ -466,9 +466,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-windows-x64.tar.gz',
-        'sha256sum': 'fb3677e5e2ca6a5c5a1f29c96aeac89df8b8dcc25e793fc99bcffe5699e8a10b',
-        'size_bytes': 231076052,
-        'generation': 1797056722538352,
+        'sha256sum': 'b77bce0e40c3daa97ae4c5363fdd3dfa1351eac2d6b82110e81b233716cdba8f',
+        'size_bytes': 231081628,
+        'generation': 1797276064802774,
       }
     ],
     'dep_type': 'gcs',
@@ -479,9 +479,9 @@ deps = {
     'objects': [
       {
         'object_name': Var('dart_sdk_revision') + '/dart-sdk-windows-arm64.tar.gz',
-        'sha256sum': '0be3f11d83fced3bef0a85e2eb63d3bd59c890c0207c7240d1c0b555acba5649',
-        'size_bytes': 166595695,
-        'generation': 1797056702718740,
+        'sha256sum': '1c333af23db884bf5d9253637f2956cbee18a5aa9e0423eef8c185c9c24192b8',
+        'size_bytes': 166593006,
+        'generation': 1797276121884782,
       }
     ],
     'dep_type': 'gcs',
