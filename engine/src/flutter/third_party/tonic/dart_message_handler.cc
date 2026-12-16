@@ -93,7 +93,7 @@ void DartMessageHandler::OnHandleMessage(DartState* dart_state) {
       Dart_SetPausedOnStart(false);
       // We've resumed, handle normal messages that are in the queue.
       result = Dart_HandleMessage();
-      error = CheckAndHandleError(result);
+      error = CheckAndHandleError(result, /*from_message_handler=*/true);
       dart_state->MessageEpilogue(result);
       if (!Dart_CurrentIsolate()) {
         isolate_exited_ = true;
@@ -120,7 +120,7 @@ void DartMessageHandler::OnHandleMessage(DartState* dart_state) {
         Dart_IsFatalError(result)) {
       error = true;
     } else {
-      error = CheckAndHandleError(result);
+      error = CheckAndHandleError(result, /*from_message_handler=*/true);
     }
     dart_state->MessageEpilogue(result);
     if (!Dart_CurrentIsolate()) {
