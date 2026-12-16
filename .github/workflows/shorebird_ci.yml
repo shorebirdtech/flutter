@@ -390,8 +390,8 @@ jobs:
   # it reads lives.
   actionlint:
     runs-on: ubuntu-latest
-    # The image pull from Docker Hub is the only network step; bound it so a
-    # Docker Hub stall fails fast instead of holding the required check.
+    # The image pull is the only network step; bound it so a registry stall
+    # fails fast instead of holding the required check.
     timeout-minutes: 5
 
     name: 🔍 Lint Workflows
@@ -402,11 +402,15 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image bundles shellcheck. Its digest is actionlint 1.7.12.
+      # The image bundles shellcheck. Its digest is actionlint 1.7.12. Pulled
+      # through mirror.gcr.io, Google's Docker Hub cache: anonymous Docker Hub
+      # pulls from shared runner IPs hit its rate limit. The digest pins the
+      # same image either way. Before bumping the digest, check it resolves:
+      # `docker pull mirror.gcr.io/rhysd/actionlint@sha256:<new>`.
       - name: 🔍 Run actionlint
         run: |
           docker run --rm -v "${GITHUB_WORKSPACE}:/repo" --workdir /repo \
-            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            mirror.gcr.io/rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
             -color -config-file shorebird/ci/actionlint.yaml \
             .github/workflows/shorebird_*.yml
 
