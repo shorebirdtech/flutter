@@ -15,13 +15,15 @@ const char kInvalidArgument[] = "Invalid argument.";
 }  // namespace DartError
 
 namespace {
-void DefaultLogUnhandledException(Dart_Handle, Dart_Handle) {}
+void DefaultLogUnhandledException(Dart_Handle, Dart_Handle, bool) {}
 std::atomic<DartError::UnhandledExceptionReporter> log_unhandled_exception =
     DefaultLogUnhandledException;
 
 void ReportUnhandledException(Dart_Handle exception_handle,
-                              Dart_Handle stack_trace_handle) {
-  log_unhandled_exception.load()(exception_handle, stack_trace_handle);
+                              Dart_Handle stack_trace_handle,
+                              bool from_message_handler) {
+  log_unhandled_exception.load()(exception_handle, stack_trace_handle,
+                                 from_message_handler);
 }
 }  // namespace
 
@@ -30,14 +32,15 @@ void SetUnhandledExceptionReporter(
   log_unhandled_exception.store(reporter);
 }
 
-bool CheckAndHandleError(Dart_Handle handle) {
+bool CheckAndHandleError(Dart_Handle handle, bool from_message_handler) {
   // Specifically handle UnhandledExceptionErrors first. These exclude fatal
   // errors that are shutting down the vm and compilation errors in source code.
   if (Dart_IsUnhandledExceptionError(handle)) {
     Dart_Handle exception_handle = Dart_ErrorGetException(handle);
     Dart_Handle stack_trace_handle = Dart_ErrorGetStackTrace(handle);
 
-    ReportUnhandledException(exception_handle, stack_trace_handle);
+    ReportUnhandledException(exception_handle, stack_trace_handle,
+                             from_message_handler);
     return true;
   } else if (Dart_IsFatalError(handle)) {
     // An UnwindError designed to shutdown isolates. This is thrown by

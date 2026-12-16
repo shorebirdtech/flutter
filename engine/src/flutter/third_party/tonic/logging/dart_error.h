@@ -12,7 +12,7 @@
 namespace tonic {
 
 namespace DartError {
-using UnhandledExceptionReporter = void (*)(Dart_Handle, Dart_Handle);
+using UnhandledExceptionReporter = void (*)(Dart_Handle, Dart_Handle, bool);
 
 extern const char kInvalidArgument[];
 }  // namespace DartError
@@ -55,7 +55,7 @@ extern const char kInvalidArgument[];
 /// the Dart VM.
 ///
 /// Historically known as LogIfError.
-bool CheckAndHandleError(Dart_Handle handle);
+bool CheckAndHandleError(Dart_Handle handle, bool from_message_handler = false);
 
 /// The fallback mechanism to log errors if the platform configuration error
 /// handler returns false.

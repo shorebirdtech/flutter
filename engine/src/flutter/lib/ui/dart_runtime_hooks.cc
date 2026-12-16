@@ -98,6 +98,17 @@ static void InitDartAsync(Dart_Handle builtin_library,
                                    &schedule_microtask);
   PropagateIfError(result);
 
+  if (is_ui_isolate) {
+    Dart_Handle zone_error_observer =
+        InvokeFunction(builtin_library, "_getUncaughtZoneErrorObserver");
+    PropagateIfError(zone_error_observer);
+    Dart_Handle set_zone_error_observer =
+        ToDart("_setUncaughtZoneErrorObserver");
+    result = Dart_Invoke(async_library, set_zone_error_observer, 1,
+                         &zone_error_observer);
+    PropagateIfError(result);
+  }
+
 #if !FLUTTER_RELEASE
   if (enable_microtask_profiling) {
     Dart_Handle microtask_mirror_queue_type_name =
