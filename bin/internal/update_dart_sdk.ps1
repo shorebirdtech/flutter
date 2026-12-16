@@ -88,6 +88,13 @@ Try {
 }
 Catch {
     Write-Host "$_ Downloading the zip instead."
+    # The zip block expects an empty temp dir (Expand-Archive won't
+    # overwrite; 7z would prompt), so fail here, loudly, if a leftover from
+    # the tar.xz attempt can't be removed. And don't let tar.exe's exit code
+    # become this script's when the zip path runs no native command.
+    Remove-Item $dartSdkPathTemp -Recurse -Force
+    New-Item $dartSdkPathTemp -force -type directory | Out-Null
+    $global:LASTEXITCODE = 0
 }
 if (-not $shorebirdTarXz) {
 Try {
