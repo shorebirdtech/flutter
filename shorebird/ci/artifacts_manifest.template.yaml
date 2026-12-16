@@ -82,6 +82,14 @@ artifact_overrides:
   - flutter_infra_release/flutter/$engine/dart-sdk-linux-arm64.zip
   - flutter_infra_release/flutter/$engine/dart-sdk-windows-x64.zip
   - flutter_infra_release/flutter/$engine/dart-sdk-windows-arm64.zip
+  # The same zips repacked as tar.xz by _build_engine's finalize ("tar_xz"
+  # in shards/*.json); bin/internal/update_dart_sdk.{sh,ps1} try them first.
+  - flutter_infra_release/flutter/$engine/dart-sdk-darwin-arm64.tar.xz
+  - flutter_infra_release/flutter/$engine/dart-sdk-darwin-x64.tar.xz
+  - flutter_infra_release/flutter/$engine/dart-sdk-linux-x64.tar.xz
+  - flutter_infra_release/flutter/$engine/dart-sdk-linux-arm64.tar.xz
+  - flutter_infra_release/flutter/$engine/dart-sdk-windows-x64.tar.xz
+  - flutter_infra_release/flutter/$engine/dart-sdk-windows-arm64.tar.xz
 
   # Maven artifacts
   - download.flutter.io/io/flutter/flutter_embedding_release/1.0.0-$engine/flutter_embedding_release-1.0.0-$engine.pom

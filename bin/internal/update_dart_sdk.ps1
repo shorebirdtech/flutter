@@ -77,6 +77,19 @@ if (Test-Path $dartSdkPathTemp) {
 New-Item $dartSdkPathTemp -force -type directory | Out-Null
 $dartSdkZip = "$cachePath\$dartZipName"
 
+# Shorebird: try the .tar.xz published beside the zip first (about 100 MB
+# smaller). Without one (older engines), or on any failure, fall through to
+# upstream's zip download below, unchanged and not re-indented, which runs up
+# to "end of the zip fallback". Upstream publishes only the zip.
+$shorebirdTarXz = $false
+Try {
+    & "$flutterRoot\bin\internal\shorebird_dart_sdk_tar_xz.ps1" ($dartSdkUrl -replace '\.zip$', '.tar.xz') ("flutter_infra_release/flutter/$engineVersion/$dartZipName" -replace '\.zip$', '.tar.xz') $dartSdkPathTemp
+    $shorebirdTarXz = $true
+}
+Catch {
+    Write-Host "$_ Downloading the zip instead."
+}
+if (-not $shorebirdTarXz) {
 Try {
     Import-Module BitsTransfer
     $ProgressPreference = 'SilentlyContinue'
@@ -129,6 +142,8 @@ If (Get-Command 7z -errorAction SilentlyContinue) {
 }
 
 Remove-Item $dartSdkZip
+# Shorebird: end of the zip fallback.
+}
 
 if (-not (Test-Path "$dartSdkPathTemp\dart-sdk")) {
     Remove-Item $dartSdkPathTemp -Recurse -Force -ErrorAction SilentlyContinue
