@@ -254,7 +254,7 @@
       }
     ],
     "artifacts": [
-      {"src": "ci/host_release/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-linux-x64.zip", "zip": true, "content_hash": true},
+      {"src": "ci/host_release/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-linux-x64.zip", "zip": true, "content_hash": true, "tar_xz": true},
       {"src": "ci/host_release/zip_archives/linux-x64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64/font-subset.zip"},
       {"src": "ci/host_release/zip_archives/flutter_patched_sdk_product.zip", "dst": "flutter_infra_release/flutter/$engine/flutter_patched_sdk_product.zip", "sbom": ["flutter-patched-sdk-product"]},
       {"src": "ci/host_debug/zip_archives/linux-x64/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/linux-x64/artifacts.zip"},
@@ -329,7 +329,7 @@
       }
     ],
     "artifacts": [
-      {"src": "ci/linux_debug_arm64/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-linux-arm64.zip", "zip": true},
+      {"src": "ci/linux_debug_arm64/dart-sdk", "dst": "flutter_infra_release/flutter/$engine/dart-sdk-linux-arm64.zip", "zip": true, "tar_xz": true},
       {"src": "ci/linux_debug_arm64/zip_archives/linux-arm64/artifacts.zip", "dst": "flutter_infra_release/flutter/$engine/linux-arm64/artifacts.zip"},
       {"src": "ci/linux_debug_arm64/zip_archives/linux-arm64/font-subset.zip", "dst": "flutter_infra_release/flutter/$engine/linux-arm64/font-subset.zip"},
       {"src": "ci/linux_debug_arm64/zip_archives/linux-arm64-debug/linux-arm64-flutter-gtk.zip", "dst": "flutter_infra_release/flutter/$engine/linux-arm64-debug/linux-arm64-flutter-gtk.zip"}

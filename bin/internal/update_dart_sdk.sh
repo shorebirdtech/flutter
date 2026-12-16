@@ -146,6 +146,11 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     verbose_curl="--verbose"
   fi
 
+  # Shorebird: try the .tar.xz published beside the zip first (about 100 MB
+  # smaller). Without one (older engines), or on any failure, fall through to
+  # upstream's zip download below, unchanged and not re-indented, which runs
+  # up to "end of the zip fallback". Upstream publishes only the zip.
+  if ! bash "$FLUTTER_ROOT/bin/internal/shorebird_dart_sdk_tar_xz.sh" "${DART_SDK_URL%.zip}.tar.xz" "flutter_infra_release/flutter/$ENGINE_VERSION/${DART_ZIP_NAME%.zip}.tar.xz" "$DART_SDK_PATH_TEMP"; then
   curl ${verbose_curl} --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 || {
     curlExitCode=$?
     # Handle range errors specially: retry again with disabled ranges (`--continue-at -` argument)
@@ -190,6 +195,8 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     exit 1
   }
   rm -f -- "$DART_SDK_ZIP"
+  # Shorebird: end of the zip fallback.
+  fi
 
   if [ ! -d "$DART_SDK_PATH_TEMP/dart-sdk" ]; then
     >&2 echo "Dart SDK extraction failed: '$DART_SDK_PATH_TEMP/dart-sdk' not found."
