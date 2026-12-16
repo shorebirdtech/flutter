@@ -11,9 +11,10 @@
 # connection that closes early for a finished download. It checks neither the
 # size nor the checksum, then fails with "Error reading Zip content from a
 # SeekableByteChannel", which has failed CI jobs that tested nothing.
-# cmdline-tools 24.0's sdkmanager compares each download with its SHA-1, so
-# this puts 24.0 in place of the image's, where later steps
-# (android-emulator-runner) use it too.
+# cmdline-tools 24.0's sdkmanager rejects a cut-off download, so this puts 24.0
+# in place of the image's. It is a shell wrapper around Google's Android CLI,
+# which it downloads from dl.google.com on first use, at whatever version is
+# latest: the SHA-256 below pins the wrapper, not the downloader.
 #
 # Remove the replacement once the runner image's sdkmanager is this version or
 # newer: the script then does nothing for it, and says so in a notice.
