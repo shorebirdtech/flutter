@@ -28,6 +28,7 @@ import '../migrations/xcode_script_build_phase_migration.dart';
 import '../migrations/xcode_thin_binary_build_phase_input_paths_migration.dart';
 import '../project.dart';
 import '../shorebird/ios_build_trace_session.dart';
+import '../shorebird/native_fingerprint.dart';
 import 'application_package.dart';
 import 'cocoapod_utils.dart';
 import 'darwin_dependency_management.dart';
@@ -211,6 +212,9 @@ Future<void> buildMacOS({
     shorebirdTraceFilePath: buildInfo.shorebirdTraceFilePath,
     fileSystem: globals.fs,
     buildDirectoryPath: buildDirectoryPath,
+    projectDirectory: flutterProject.directory,
+    buildInfo: buildInfo,
+    platform: NativeFingerprintPlatform.macos,
   );
 
   traceSession?.onBeforePodInstall();
@@ -407,7 +411,11 @@ Future<void> buildMacOS({
     globals.analytics.send(Event.flutterBuildInfo(label: buildLabel, buildType: 'macos'));
   }
   await _writeCodeSizeAnalysis(buildInfo, sizeAnalyzer);
-  traceSession?.finish(buildTarget: 'macos', printStatus: globals.printStatus);
+  traceSession?.finish(
+    buildTarget: 'macos',
+    printStatus: globals.printStatus,
+    outputArtifact: applicationBundle == null ? null : globals.fs.directory(applicationBundle),
+  );
   final Duration elapsedDuration = sw.elapsed;
   globals.analytics.send(
     Event.timing(
