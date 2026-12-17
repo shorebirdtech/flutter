@@ -132,6 +132,25 @@ TEST_F(UpdaterTest, FailedPatchLoadLeavesNoPatch) {
   EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
 }
 
+// A host builds an engine, the update thread that starts installs a newer
+// patch, and then the host runs the engine and builds another: both run the
+// patch the process loaded.
+TEST_F(UpdaterTest, InstallBeforeTheFirstRunChangesNoEngine) {
+  mock_->set_should_auto_update(true);
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+  ASSERT_EQ(mock_->start_update_thread_count(), 1);
+  mock_->set_next_boot_patch_path("/patches/2/dlc.vmcode");
+
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path,
+            "/patches/1/dlc.vmcode");
+}
+
 // Engine::Run failed as the launch's outcome: the updater deleted the patch,
 // so later engines run the release.
 TEST_F(UpdaterTest, RunFailureLeavesNoPatch) {
@@ -255,9 +274,38 @@ TEST_F(UpdaterTest, ResetLaunchStateReenablesGuards) {
   EXPECT_EQ(mock_->launch_success_count(), 2);
 }
 
-// The update thread starts from the launch-success report, once the boot is
-// recorded, and only then. See the Updater class comment for why it must not
-// start earlier.
+// The update thread starts once the Shell is built, after the launch start
+// told the updater which patch is running, and the run that follows starts no
+// second one. See the Updater class comment for why it must not start earlier.
+TEST_F(UpdaterTest, ShellBuiltStartsUpdateThreadAfterPausedIsForwarded) {
+  mock_->set_should_auto_update(true);
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportLaunchStart();
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+
+  Updater::Instance().ReportLaunchPaused();
+
+  const std::vector<std::string> expected = {
+      "Init", "ReportLaunchStart", "ReportLaunchPaused", "ShouldAutoUpdate",
+      "StartUpdateThread"};
+  EXPECT_EQ(mock_->call_log(), expected);
+
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+  EXPECT_EQ(mock_->launch_success_count(), 1);
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
+}
+
+TEST_F(UpdaterTest, ShellBuiltHonorsAutoUpdateDisabled) {
+  mock_->set_should_auto_update(false);
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+}
+
+// A run outcome starts the thread if no Shell did, once the boot is recorded.
 TEST_F(UpdaterTest, LaunchSuccessStartsUpdateThreadAfterBootIsRecorded) {
   mock_->set_should_auto_update(true);
   EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
@@ -331,9 +379,9 @@ TEST_F(UpdaterTest, LaunchFailureDoesNotStartUpdateThread) {
   EXPECT_EQ(mock_->start_update_thread_count(), 0);
 }
 
-// A failed Engine::Run reports the failure and still starts the update
-// thread: the process may run another engine, and must get a fixed patch.
-TEST_F(UpdaterTest, RunFailureReportsFailureAndStartsUpdateThread) {
+// A failed Engine::Run reports the failure, and the thread its Shell started
+// is the only one.
+TEST_F(UpdaterTest, RunFailureReportsFailureAndKeepsOneUpdateThread) {
   mock_->set_should_auto_update(true);
   EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
   Updater::Instance().ReportLaunchStart();
@@ -347,16 +395,31 @@ TEST_F(UpdaterTest, RunFailureReportsFailureAndStartsUpdateThread) {
   EXPECT_EQ(log[0], "Init");
   EXPECT_EQ(log[1], "ReportLaunchStart");
   EXPECT_EQ(log[2], "ReportLaunchPaused");
-  EXPECT_EQ(log[3], "ReportLaunchResumed");
-  EXPECT_EQ(log[4], "ReportLaunchFailure");
-  EXPECT_EQ(log[5], "ShouldAutoUpdate");
-  EXPECT_EQ(log[6], "StartUpdateThread");
+  EXPECT_EQ(log[3], "ShouldAutoUpdate");
+  EXPECT_EQ(log[4], "StartUpdateThread");
+  EXPECT_EQ(log[5], "ReportLaunchResumed");
+  EXPECT_EQ(log[6], "ReportLaunchFailure");
 
   // A later engine runs: no second outcome, no second thread.
   Updater::Instance().ReportLaunchResumed();
   Updater::Instance().ReportLaunchSuccess();
   EXPECT_EQ(mock_->launch_success_count(), 0);
   EXPECT_EQ(mock_->launch_resumed_count(), 1);
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
+}
+
+// A run failure starts the thread if no Shell did: the process may run
+// another engine, and must get a fixed patch.
+TEST_F(UpdaterTest, RunFailureStartsUpdateThreadIfNotStarted) {
+  mock_->set_should_auto_update(true);
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
+
+  EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ReportRunFailure();
+
+  EXPECT_EQ(mock_->launch_failure_count(), 1);
   EXPECT_EQ(mock_->start_update_thread_count(), 1);
 }
 
@@ -379,15 +442,17 @@ TEST_F(UpdaterTest, PausedAndResumedOnlyCallOnce) {
 
 // After a patch fails to load (TryLoadPatch reports the failure before any
 // Shell exists), the process runs the release: paused and resumed must not
-// arm anything that no success would clear, and the base boot's success
-// still starts the update thread.
+// arm anything that no success would clear, and the base boot's Shell still
+// starts the update thread, run or not.
 TEST_F(UpdaterTest, PausedAndResumedAfterFailedPatchLoadForwardNothing) {
   mock_->set_should_auto_update(true);
   EXPECT_TRUE(Updater::Instance().Init(AppConfig{}));
   Updater::Instance().ReportLaunchStart();
   Updater::Instance().ReportLaunchFailure();
+  EXPECT_EQ(mock_->start_update_thread_count(), 0);
 
   Updater::Instance().ReportLaunchPaused();
+  EXPECT_EQ(mock_->start_update_thread_count(), 1);
   Updater::Instance().ReportLaunchResumed();
   Updater::Instance().ReportLaunchSuccess();
 
