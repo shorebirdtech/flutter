@@ -91,6 +91,15 @@ struct AppConfig {
   std::string host_bundle_id;
 };
 
+/// The patch a process runs: its code and its assets, chosen together.
+struct BootPatch {
+  /// Path to the patch's code. Empty for the release's own code, whether
+  /// there is no patch or it only changes assets.
+  std::string code_path;
+  /// Path to the patch's assets directory, or empty if it has none.
+  std::string assets_dir;
+};
+
 /// Abstract interface for the Shorebird updater.
 ///
 /// This abstraction allows for:
@@ -205,12 +214,26 @@ class Updater {
   /// @return Path to patched assets directory, or empty string if none
   virtual std::string NextBootPatchAssetsDir() = 0;
 
+  /// The patch this process runs. The first call validates the next boot patch
+  /// and chooses it; later calls (add-to-app and desktop windows configure once
+  /// per engine) return the same one. An update installed meanwhile moves
+  /// `NextBootPatchPath`, but every engine in the process must run the patch
+  /// its launch reports are about.
+  BootPatch ChooseBootPatch();
+
+  /// The assets of the patch `ChooseBootPatch` chose, or empty. Engines read
+  /// their assets from here when they run, which can be long after the code
+  /// was loaded, and never from `NextBootPatchAssetsDir`.
+  static std::string BootPatchAssetsDir();
+
   // Boot lifecycle methods. The reports themselves run at most once per
   // process, and later calls are silently ignored. `ReportLaunchSuccess`
   // still attempts the update-thread start on every call, which has its own
   // once-per-process latch. See the class comment.
   void ReportLaunchStart();
   void ReportLaunchSuccess();
+  /// The patch failed to load, so this engine runs the release, and so does
+  /// every later one: they get no patch code or assets.
   void ReportLaunchFailure();
 
   /// `Engine::Run` failed to launch the root isolate: reports the failure,
@@ -260,9 +283,9 @@ class Updater {
   static void SetInstanceForTesting(std::unique_ptr<Updater> instance);
   static void ResetInstanceForTesting();
 
-  /// Starts the launch state machine over: no reports, no update thread, and
-  /// no remembered `Init` outcome, so tests can verify start/success/failure
-  /// calls on fresh Updater instances.
+  /// Starts the launch state machine over: no reports, no update thread, no
+  /// chosen boot patch, and no remembered `Init` outcome, so tests can verify
+  /// start/success/failure calls on fresh Updater instances.
   static void ResetLaunchStateForTesting();
 
  protected:
@@ -281,6 +304,13 @@ class Updater {
   // its transition names: the forwards to the Rust updater under
   // `launch_mutex_`, then the update-thread start outside it.
   void HandleLaunchEvent(LaunchEvent event);
+
+  // Leaves later engines the release, if a patch was chosen.
+  static void ForgetBootPatch();
+
+  // What `ChooseBootPatch` chose; unset until then.
+  static std::mutex boot_patch_mutex_;
+  static std::optional<BootPatch> boot_patch_;
 
   static std::unique_ptr<Updater> instance_;
   static std::mutex instance_mutex_;
