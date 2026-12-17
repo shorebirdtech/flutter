@@ -150,9 +150,11 @@ struct BootPatch {
 /// in it: an add-to-app host may build an engine and never run it, and must
 /// still check for updates and rollbacks.
 ///
-/// The thread must not start before `ReportLaunchStart`. The engine reports
-/// the start while it resolves the snapshot, before it builds a Shell. Two
-/// things rest on that order:
+/// The thread must not start before `ReportLaunchStart`. Nothing here enforces
+/// that: the engine provides it, by reporting the start while it resolves the
+/// snapshot, before it builds a Shell (except JIT builds on Windows and
+/// Android, which boot no patch). Three things rest on that order, and on
+/// `ChooseBootPatch` having fixed the patch before it:
 /// - The patch check names the running patch, which the Rust updater learns
 ///   at the start. Sent earlier, it omits `current_patch_number`, and the
 ///   server cannot attribute the device to a patch.
@@ -160,6 +162,11 @@ struct BootPatch {
 ///   never retires the running patch, and resumed arms the breadcrumb for it,
 ///   not for the patch just installed, so the outcome that follows is
 ///   recorded against the patch that ran.
+/// - Every engine still runs that patch's code with that patch's assets,
+///   however long after the install it runs.
+///
+/// An updater crash on this thread while the root isolate launches is blamed
+/// on the patch, since the breadcrumb is armed then.
 ///
 /// The start has its own once-per-process latch rather than riding on a
 /// report. A patch that fails to load reports launch failure from

@@ -161,6 +161,29 @@ TEST_F(UpdaterTest, FailedPatchLoadLeavesNoPatch) {
   EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
 }
 
+// A host builds an engine, the update thread that starts installs a newer
+// patch, and then the host runs the engine and builds another: both run the
+// patch the process loaded.
+TEST_F(UpdaterTest, InstallBeforeTheFirstRunChangesNoEngine) {
+  mock_->set_should_auto_update(true);
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchPaused();
+  ASSERT_EQ(mock_->start_update_thread_count(), 1);
+  mock_->set_next_boot_patch_path("/patches/2/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/2/assets");
+
+  // The run configuration reads the assets, then the engine runs.
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "/patches/1/assets");
+  Updater::Instance().ReportLaunchResumed();
+  Updater::Instance().ReportLaunchSuccess();
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path,
+            "/patches/1/dlc.vmcode");
+}
+
 // Engine::Run failed as the launch's outcome: the updater deleted the patch,
 // so later engines run the release.
 TEST_F(UpdaterTest, RunFailureLeavesNoPatch) {
