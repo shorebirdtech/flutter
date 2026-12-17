@@ -6,6 +6,7 @@ import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
 import 'native_shell_cache_store.dart';
+import 'native_shell_manifest.dart';
 
 /// Environment variables that disable the local native build cache when set
 /// to a truthy or non-empty identifier value.
@@ -151,6 +152,21 @@ class ShorebirdNativeBuildCache {
     return <String, Object?>{traceArgKey: record.toTraceArgs()};
   }
 
+  /// Records that caching was requested but disabled due to CI, logging one
+  /// status line when bypassed.
+  void recordBypassForCi() {
+    if (!isBypassedForCi) {
+      return;
+    }
+    _record(
+      const NativeBuildCacheRecord(
+        outcome: NativeBuildCacheOutcome.bypassCi,
+        fallbackReason: 'ci_env',
+      ),
+      logLine: 'Native build cache: bypassed (CI environment detected: $_ciEnvVar).',
+    );
+  }
+
   /// Records a fallback before lookup (for example, unsupported build options)
   /// and logs one status line when caching was requested.
   void recordFallback(String reason, {int? swapMs, int? signMs, int? assembleMs}) {
@@ -166,35 +182,40 @@ class ShorebirdNativeBuildCache {
     );
   }
 
-  /// Attempts to satisfy [key] via [restore]; otherwise runs [buildFallback]
-  /// and optionally populates the cache on success.
-  Future<T> run<T>({
+  /// Attempts to satisfy [key] via [restore] without running a fallback build.
+  ///
+  /// When [onHit] is provided, it is forwarded to [NativeShellCacheStore.lookup]
+  /// and runs synchronously while the store holds the per-key lock. Returns the
+  /// hit result, or null after recording disabled, CI bypass, miss, or fallback.
+  Future<NativeBuildCacheSwapResult<T>?> tryRestore<T>({
     required String key,
     required Future<NativeBuildCacheSwapResult<T>> Function(Directory entryDir) restore,
-    required Future<T> Function() buildFallback,
-    void Function(T result, Directory stagingDir)? populate,
+    void Function(Directory entryDir, NativeShellManifest manifest)? onHit,
   }) async {
     if (!_requested) {
       _record(const NativeBuildCacheRecord(outcome: NativeBuildCacheOutcome.disabled));
-      return buildFallback();
+      return null;
     }
     if (_ciEnvVar != null) {
-      _record(
-        const NativeBuildCacheRecord(
-          outcome: NativeBuildCacheOutcome.bypassCi,
-          fallbackReason: 'ci_env',
-        ),
-        logLine: 'Native build cache: bypassed (CI environment detected: $_ciEnvVar).',
-      );
-      return buildFallback();
+      recordBypassForCi();
+      return null;
     }
 
+    var hitEntered = false;
     final NativeShellCacheLookup lookup;
     try {
-      lookup = _store.lookup(key);
+      lookup = _store.lookup(
+        key,
+        onHit: onHit == null
+            ? null
+            : (Directory entryDir, NativeShellManifest manifest) {
+                hitEntered = true;
+                onHit(entryDir, manifest);
+              },
+      );
     } on Object {
-      recordFallback('lookup_error');
-      return _buildAndPopulate(key, buildFallback, populate);
+      recordFallback(hitEntered ? 'swap_error' : 'lookup_error');
+      return null;
     }
 
     switch (lookup.status) {
@@ -203,17 +224,17 @@ class ShorebirdNativeBuildCache {
           const NativeBuildCacheRecord(outcome: NativeBuildCacheOutcome.miss),
           logLine: 'Native build cache: miss (building natively).',
         );
-        return _buildAndPopulate(key, buildFallback, populate);
+        return null;
       case NativeShellCacheLookupStatus.corrupted:
         recordFallback('corrupted_entry');
-        return _buildAndPopulate(key, buildFallback, populate);
+        return null;
       case NativeShellCacheLookupStatus.hit:
         final NativeBuildCacheSwapResult<T> swapResult;
         try {
           swapResult = await restore(lookup.entryDir!);
         } on Object {
           recordFallback('swap_error');
-          return _buildAndPopulate(key, buildFallback, populate);
+          return null;
         }
         if (swapResult.isHit) {
           final record = NativeBuildCacheRecord(
@@ -223,7 +244,7 @@ class ShorebirdNativeBuildCache {
             assembleMs: swapResult.assembleMs,
           );
           _record(record, logLine: _formatHitLine(record));
-          return swapResult.value as T;
+          return swapResult;
         }
         recordFallback(
           swapResult.fallbackReason ?? 'swap_failed',
@@ -231,22 +252,40 @@ class ShorebirdNativeBuildCache {
           signMs: swapResult.signMs,
           assembleMs: swapResult.assembleMs,
         );
-        return _buildAndPopulate(key, buildFallback, populate);
+        return null;
     }
   }
 
-  Future<T> _buildAndPopulate<T>(
-    String key,
-    Future<T> Function() buildFallback,
+  /// Stores a freshly built native shell under [key] when caching is active.
+  ///
+  /// Best-effort: no-ops when disabled or bypassed for CI, and swallows errors
+  /// so cache population never fails a build.
+  void populateEntry(String key, void Function(Directory stagingDir) populate) {
+    if (!isEnabled) {
+      return;
+    }
+    try {
+      _store.put(key, populate);
+    } on Object {
+      // Cache population is best-effort and must never fail a build.
+    }
+  }
+
+  /// Attempts to satisfy [key] via [restore]; otherwise runs [buildFallback]
+  /// and optionally populates the cache on success.
+  Future<T> run<T>({
+    required String key,
+    required Future<NativeBuildCacheSwapResult<T>> Function(Directory entryDir) restore,
+    required Future<T> Function() buildFallback,
     void Function(T result, Directory stagingDir)? populate,
-  ) async {
+  }) async {
+    final NativeBuildCacheSwapResult<T>? hit = await tryRestore<T>(key: key, restore: restore);
+    if (hit != null && hit.isHit) {
+      return hit.value as T;
+    }
     final T result = await buildFallback();
     if (populate != null) {
-      try {
-        _store.put(key, (Directory stagingDir) => populate(result, stagingDir));
-      } on Object {
-        // Cache population is best-effort and must never fail a build.
-      }
+      populateEntry(key, (Directory stagingDir) => populate(result, stagingDir));
     }
     return result;
   }

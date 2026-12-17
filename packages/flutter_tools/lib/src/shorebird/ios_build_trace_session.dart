@@ -16,6 +16,7 @@ import '../base/io.dart' show ProcessResult;
 import '../build_info.dart';
 import '../cache.dart';
 import '../convert.dart';
+import 'native_build_cache.dart';
 import 'native_fingerprint.dart';
 import 'native_fingerprint_apple.dart';
 import 'native_fingerprint_shell.dart';
@@ -258,6 +259,7 @@ class IosBuildTraceSession {
     required String buildTarget,
     required void Function(String) printStatus,
     FileSystemEntity? outputArtifact,
+    Map<String, Object?>? nativeCacheArgs,
   }) {
     final buildEnd = DateTime.now();
     String? shellHash;
@@ -268,7 +270,7 @@ class IosBuildTraceSession {
         // Telemetry must never fail a build.
       }
     }
-    final Map<String, Object?>? buildArgs = _buildTraceArgs(shellHash);
+    final Map<String, Object?>? buildArgs = _buildTraceArgs(shellHash, nativeCacheArgs);
     _tracer
       ..addCompleteEvent(
         name: 'post-xcode processing',
@@ -295,9 +297,9 @@ class IosBuildTraceSession {
     BuildTracer.stop();
   }
 
-  Map<String, Object?>? _buildTraceArgs(String? shellHash) {
+  Map<String, Object?>? _buildTraceArgs(String? shellHash, Map<String, Object?>? nativeCacheArgs) {
     final NativeFingerprint? fp = _nativeFingerprint;
-    if (fp == null && shellHash == null) {
+    if (fp == null && shellHash == null && nativeCacheArgs == null) {
       return null;
     }
     return <String, Object?>{
@@ -306,6 +308,7 @@ class IosBuildTraceSession {
       if (fp != null) 'native_sources': fp.sourceHashes,
       if (fp != null && !fp.signals.isEmpty) 'native_build_signals': fp.signals.toJson(),
       'native_shell_hash': ?shellHash,
+      ShorebirdNativeBuildCache.traceArgKey: ?nativeCacheArgs,
     };
   }
 
