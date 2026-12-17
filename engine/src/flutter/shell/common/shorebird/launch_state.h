@@ -23,7 +23,8 @@ namespace shorebird {
 /// Any outcome goes to Done from whatever phase the launch is in, not only
 /// from Launching: LaunchFailed (a patch that won't load, or no VM) forwards
 /// failure, RunSucceeded success, RunFailed failure. An add-to-app engine that
-/// is built and never run stays in Paused for the life of the process.
+/// is built and never run stays in Paused for the life of the process; building
+/// it started the update thread, so it still checks for updates.
 ///
 /// Each report is forwarded at most once per process, and none after Done
 /// but a start not yet forwarded. Off the engine's path (a build that reports
