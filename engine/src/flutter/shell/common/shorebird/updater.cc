@@ -17,6 +17,8 @@ namespace shorebird {
 // Static member definitions
 std::unique_ptr<Updater> Updater::instance_;
 std::mutex Updater::instance_mutex_;
+std::mutex Updater::boot_patch_mutex_;
+std::optional<BootPatch> Updater::boot_patch_;
 std::mutex Updater::launch_mutex_;
 std::atomic<LaunchMachine> Updater::launch_machine_{LaunchMachine{}};
 
@@ -43,6 +45,10 @@ void Updater::ResetInstanceForTesting() {
 }
 
 void Updater::ResetLaunchStateForTesting() {
+  {
+    std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+    boot_patch_.reset();
+  }
   std::lock_guard<std::mutex> lock(launch_mutex_);
   launch_machine_.store(LaunchMachine{});
 }
@@ -62,6 +68,26 @@ bool Updater::IsInitialized() {
   return launch_machine_.load().configured;
 }
 
+BootPatch Updater::ChooseBootPatch() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  if (boot_patch_) {
+    return *boot_patch_;
+  }
+  ValidateNextBootPatch();
+  // Kept even if Init failed: an iOS launch before the device's first unlock
+  // can't read the updater's state, and runs the release for the life of the
+  // process, whatever a later engine could read.
+  boot_patch_ = BootPatch{NextBootPatchPath()};
+  return *boot_patch_;
+}
+
+void Updater::ForgetBootPatch() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  if (boot_patch_) {
+    boot_patch_ = BootPatch{};
+  }
+}
+
 void Updater::ReportLaunchStart() {
   // Only the first engine in a process promotes next_boot -> current_boot in
   // the Rust updater. See the class comment.
@@ -77,6 +103,8 @@ void Updater::ReportLaunchSuccess() {
 }
 
 void Updater::ReportLaunchFailure() {
+  // Even if an outcome was already reported: a later window's load can fail.
+  ForgetBootPatch();
   // Does not start the update thread: a failed patch load is reported before
   // the base-code boot that follows it. See the class comment.
   HandleLaunchEvent(LaunchEvent::kLaunchFailed);
@@ -134,6 +162,13 @@ void Updater::HandleLaunchEvent(LaunchEvent event) {
     if (actions & kForwardFailure) {
       DoReportLaunchFailure();
     }
+  }
+
+  // The updater marked the patch bad and deleted its files, so later engines
+  // must not be given it. A run failure after an outcome was reported deletes
+  // nothing, and leaves the choice alone.
+  if (actions & kForwardFailure) {
+    ForgetBootPatch();
   }
 
   // The update thread, outside the lock. Two paths reach here and they do
