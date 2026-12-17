@@ -377,6 +377,8 @@ Future<XcodeBuildResult> buildXcodeProject({
     shorebirdTraceFilePath: buildInfo.shorebirdTraceFilePath,
     fileSystem: globals.fs,
     buildDirectoryPath: globals.fs.path.join(getBuildDirectory(), 'ios'),
+    projectDirectory: project.directory,
+    buildInfo: buildInfo,
   );
 
   traceSession?.onBeforePodInstall();
@@ -622,7 +624,6 @@ Future<XcodeBuildResult> buildXcodeProject({
       resultBundleDirectory: resultBundleDirectory,
       runXcresultTool: (List<String> args) => globals.processManager.run(args),
     );
-    traceSession?.finish(buildTarget: 'ios', printStatus: globals.printStatus);
 
     if (tempDir.existsSync()) {
       // Display additional warning and error message from xcresult bundle.
@@ -651,6 +652,7 @@ Future<XcodeBuildResult> buildXcodeProject({
     ErrorHandlingFileSystem.deleteIfExists(tempDir, recursive: true);
   }
   if (buildResult != null && buildResult.exitCode != 0) {
+    traceSession?.finish(buildTarget: 'ios', printStatus: globals.printStatus);
     globals.printStatus('Failed to build iOS app');
     return XcodeBuildResult(
       success: false,
@@ -673,6 +675,7 @@ Future<XcodeBuildResult> buildXcodeProject({
       // The value of TARGET_BUILD_DIR is adjusted to accommodate for this effect.
       String? targetBuildDir = buildSettings['TARGET_BUILD_DIR'];
       if (targetBuildDir == null) {
+        traceSession?.finish(buildTarget: 'ios', printStatus: globals.printStatus);
         globals.printError('Xcode build is missing expected TARGET_BUILD_DIR build setting.');
         return XcodeBuildResult(success: false);
       }
@@ -716,6 +719,11 @@ Future<XcodeBuildResult> buildXcodeProject({
         globals.printError('Archive succeeded but the expected xcarchive at $outputDir not found');
       }
     }
+    traceSession?.finish(
+      buildTarget: 'ios',
+      printStatus: globals.printStatus,
+      outputArtifact: outputDir == null ? null : globals.fs.directory(outputDir),
+    );
     return XcodeBuildResult(
       success: true,
       output: outputDir,

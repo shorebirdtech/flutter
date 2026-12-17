@@ -13,7 +13,12 @@ import 'package:shorebird_build_trace/shorebird_build_trace.dart';
 
 import '../base/file_system.dart';
 import '../base/io.dart' show ProcessResult;
+import '../build_info.dart';
+import '../cache.dart';
 import '../convert.dart';
+import 'native_fingerprint.dart';
+import 'native_fingerprint_apple.dart';
+import 'native_fingerprint_shell.dart';
 import 'network_trace_span.dart';
 
 /// Wraps the lifecycle of a Shorebird build trace across one
@@ -35,6 +40,7 @@ class IosBuildTraceSession {
     required FileSystem fileSystem,
     required this._tracePath,
     required this._buildDirectoryPath,
+    this._nativeFingerprint,
   }) : _fs = fileSystem,
        _flutterPid = currentProcessId(),
        _buildStart = DateTime.now() {
@@ -56,22 +62,57 @@ class IosBuildTraceSession {
     required String? shorebirdTraceFilePath,
     required FileSystem fileSystem,
     required String buildDirectoryPath,
+    Directory? projectDirectory,
+    BuildInfo? buildInfo,
+    NativeFingerprintPlatform platform = NativeFingerprintPlatform.ios,
+    String? engineRevision,
   }) {
     if (shorebirdTraceFilePath == null) {
       return null;
+    }
+    NativeFingerprint? fingerprint;
+    if (projectDirectory != null && buildInfo != null) {
+      try {
+        fingerprint = computeAppleNativeFingerprint(
+          projectDirectory: projectDirectory,
+          platform: platform,
+          engineRevision: engineRevision ?? _readEngineRevision(fileSystem),
+          buildMode: buildInfo.mode,
+          flavor: buildInfo.flavor,
+          buildName: buildInfo.buildName,
+          buildNumber: buildInfo.buildNumber,
+          dartDefines: buildInfo.dartDefines,
+        );
+      } on Object {
+        // Telemetry must never fail a build.
+      }
     }
     return IosBuildTraceSession._(
       tracer: BuildTracer(),
       fileSystem: fileSystem,
       tracePath: shorebirdTraceFilePath,
       buildDirectoryPath: buildDirectoryPath,
+      nativeFingerprint: fingerprint,
     );
+  }
+
+  static String _readEngineRevision(FileSystem fs) {
+    final String? root = Cache.flutterRoot;
+    if (root == null) {
+      return 'unknown';
+    }
+    final File versionFile = fs.file(fs.path.join(root, 'bin', 'internal', 'engine.version'));
+    if (!versionFile.existsSync()) {
+      return 'unknown';
+    }
+    return versionFile.readAsStringSync().trim();
   }
 
   final BuildTracer _tracer;
   final FileSystem _fs;
   final String _tracePath;
   final String _buildDirectoryPath;
+  final NativeFingerprint? _nativeFingerprint;
   final int _flutterPid;
   final DateTime _buildStart;
 
@@ -213,8 +254,21 @@ class IosBuildTraceSession {
   /// Records the post-xcode + outer `flutter build <buildTarget>` spans
   /// first. [buildTarget] is `ios` or `macos`; the outer span name is
   /// assembled as `TraceNames.flutterBuildSpanPrefix + buildTarget`.
-  void finish({required String buildTarget, required void Function(String) printStatus}) {
+  void finish({
+    required String buildTarget,
+    required void Function(String) printStatus,
+    FileSystemEntity? outputArtifact,
+  }) {
     final buildEnd = DateTime.now();
+    String? shellHash;
+    if (outputArtifact != null) {
+      try {
+        shellHash = computeArtifactShellHash(outputArtifact);
+      } on Object {
+        // Telemetry must never fail a build.
+      }
+    }
+    final Map<String, Object?>? buildArgs = _buildTraceArgs(shellHash);
     _tracer
       ..addCompleteEvent(
         name: 'post-xcode processing',
@@ -231,6 +285,7 @@ class IosBuildTraceSession {
         tid: _flutterToolTid,
         start: _buildStart,
         end: buildEnd,
+        args: buildArgs,
       )
       ..writeToFile(_fs.file(_tracePath));
     printStatus(
@@ -238,6 +293,20 @@ class IosBuildTraceSession {
       'View at https://ui.perfetto.dev',
     );
     BuildTracer.stop();
+  }
+
+  Map<String, Object?>? _buildTraceArgs(String? shellHash) {
+    final NativeFingerprint? fp = _nativeFingerprint;
+    if (fp == null && shellHash == null) {
+      return null;
+    }
+    return <String, Object?>{
+      if (fp != null) 'native_fingerprint': fp.hash,
+      if (fp != null) 'native_fingerprint_version': fp.version,
+      if (fp != null) 'native_sources': fp.sourceHashes,
+      if (fp != null && !fp.signals.isEmpty) 'native_build_signals': fp.signals.toJson(),
+      'native_shell_hash': ?shellHash,
+    };
   }
 
   /// Ask xcresulttool for the structured build log of the archive
