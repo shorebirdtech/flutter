@@ -194,6 +194,19 @@ jobs:
         run: ./flutter/tools/gn --ios --runtime-mode release --gn-arg=shorebird_include_mixed_mode=true --no-prebuilt-dart-sdk --no-rbe
         working-directory: engine/src
 
+      # Since Xcode 26 the Metal Toolchain is a separate download, and some
+      # Namespace macOS nodes lack it, which fails ninja at the first
+      # metal_library.py edge. As _build_engine's metal_toolchain.dart does.
+      # Probes with `metal` itself: `xcrun -f metal` finds the shim even when
+      # the toolchain is missing.
+      - name: 🤘 Download the Metal Toolchain if this node lacks it
+        run: |
+          if ! error="$(xcrun metal --version 2>&1)"; then
+            echo "::warning::$RUNNER_NAME can't run metal; downloading the Metal Toolchain. xcrun said: ${error//$'\n'/ }"
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun metal --version
+          fi
+
       # Every non-test source set in those directories, as ninja targets.
       # set -o pipefail: a gn ls failure must fail the step, and an empty list
       # must not reach ninja, which would build the default (all) target.
