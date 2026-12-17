@@ -380,6 +380,8 @@ TEST_F(ConfigureShorebirdTest,
                                    fml::DataMapping("release-modified")));
 
   mock_->set_next_boot_patch_assets_dir("/nonexistent/patch_assets");
+  shorebird::Updater::Instance().ChooseBootPatch();
+  EXPECT_EQ(shorebird::Updater::BootPatchAssetsDir(), "");
 
   Settings settings;
   settings.assets_path =
@@ -393,7 +395,6 @@ TEST_F(ConfigureShorebirdTest,
   EXPECT_EQ(std::string(reinterpret_cast<const char*>(mapping->GetMapping()),
                         mapping->GetSize()),
             "release-modified");
-  EXPECT_TRUE(mock_->call_log().empty());
 }
 
 #if SHOREBIRD_PLATFORM_SUPPORTED

@@ -173,16 +173,25 @@ BootPatch Updater::ChooseBootPatch() {
     return *boot_patch_;
   }
   ValidateNextBootPatch();
-  BootPatch patch = {NextBootPatchPath(), NextBootPatchAssetsDir()};
-  // A choice made before any Init succeeded must not stick: a later engine's
-  // Init may succeed.
-  if (IsInitialized()) {
-    boot_patch_ = patch;
+  // Kept even if Init failed: an iOS launch before the device's first unlock
+  // can't read the updater's state, and runs the release for the life of the
+  // process, whatever a later engine could read.
+  boot_patch_ = BootPatch{NextBootPatchPath(), NextBootPatchAssetsDir()};
+  return *boot_patch_;
+}
+
+void Updater::ForgetBootPatch() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  if (boot_patch_) {
+    boot_patch_ = BootPatch{};
   }
-  return patch;
 }
 
 std::string Updater::BootPatchAssetsDir() {
+  // Desktop embedders run the release when Init fails.
+  if (!IsInitialized()) {
+    return "";
+  }
   std::lock_guard<std::mutex> lock(boot_patch_mutex_);
   return boot_patch_ ? boot_patch_->assets_dir : "";
 }
@@ -202,12 +211,8 @@ void Updater::ReportLaunchSuccess() {
 }
 
 void Updater::ReportLaunchFailure() {
-  {
-    std::lock_guard<std::mutex> lock(boot_patch_mutex_);
-    if (boot_patch_) {
-      boot_patch_ = BootPatch{};
-    }
-  }
+  // Even if an outcome was already reported: a later window's load can fail.
+  ForgetBootPatch();
   // Does not start the update thread: a failed patch load is reported before
   // the base-code boot that follows it. See the class comment.
   HandleLaunchEvent(LaunchEvent::kLaunchFailed);
@@ -265,6 +270,13 @@ void Updater::HandleLaunchEvent(LaunchEvent event) {
     if (actions & kForwardFailure) {
       DoReportLaunchFailure();
     }
+  }
+
+  // The updater marked the patch bad and deleted its files, so later engines
+  // must not be given it. A run failure after an outcome was reported deletes
+  // nothing, and leaves the choice alone.
+  if (actions & kForwardFailure) {
+    ForgetBootPatch();
   }
 
   // The update thread, outside the lock. Two paths reach here and they do

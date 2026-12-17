@@ -214,11 +214,11 @@ class Updater {
   /// @return Path to patched assets directory, or empty string if none
   virtual std::string NextBootPatchAssetsDir() = 0;
 
-  /// The patch this process runs. The first call after `Init` succeeds
-  /// validates the next boot patch and chooses it; later calls (add-to-app
-  /// and desktop windows configure once per engine) return the same one. An
-  /// update installed meanwhile moves `NextBootPatchPath`, but every engine in
-  /// the process must run the patch its launch reports are about.
+  /// The patch this process runs. The first call validates the next boot patch
+  /// and chooses it; later calls (add-to-app and desktop windows configure once
+  /// per engine) return the same one. An update installed meanwhile moves
+  /// `NextBootPatchPath`, but every engine in the process must run the patch
+  /// its launch reports are about.
   BootPatch ChooseBootPatch();
 
   /// The assets of the patch `ChooseBootPatch` chose, or empty. Engines read
@@ -232,8 +232,8 @@ class Updater {
   // once-per-process latch. See the class comment.
   void ReportLaunchStart();
   void ReportLaunchSuccess();
-  /// The patch failed to load, so the process runs the release: later engines
-  /// get no patch code or assets.
+  /// The patch failed to load, so this engine runs the release, and so does
+  /// every later one: they get no patch code or assets.
   void ReportLaunchFailure();
 
   /// `Engine::Run` failed to launch the root isolate: reports the failure,
@@ -304,6 +304,9 @@ class Updater {
   // its transition names: the forwards to the Rust updater under
   // `launch_mutex_`, then the update-thread start outside it.
   void HandleLaunchEvent(LaunchEvent event);
+
+  // Leaves later engines the release, if a patch was chosen.
+  static void ForgetBootPatch();
 
   // What `ChooseBootPatch` chose; unset until then.
   static std::mutex boot_patch_mutex_;
