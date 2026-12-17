@@ -96,9 +96,7 @@ void Updater::ReportLaunchStart() {
 
 void Updater::ReportLaunchSuccess() {
   // Forwarded only if no outcome was reported: later engines reuse the same
-  // patch, and a boot already reported as failed keeps that outcome. Still
-  // starts the update thread after a failed patch load, since the base-code
-  // boot reaching here is the launch that most needs a replacement patch.
+  // patch, and a boot already reported as failed keeps that outcome.
   HandleLaunchEvent(LaunchEvent::kRunSucceeded);
 }
 
@@ -111,15 +109,13 @@ void Updater::ReportLaunchFailure() {
 }
 
 void Updater::ReportRunFailure() {
-  // The failure cleared the breadcrumb, so no boot is in progress, and this
-  // process may go on to run another engine or native code: it must still
-  // check for a fixed patch. See the class comment.
   HandleLaunchEvent(LaunchEvent::kRunFailed);
 }
 
 void Updater::ReportLaunchPaused() {
   // Forwarded once, and not after an outcome: a launch already reported (a
-  // patch that failed to load) has nothing armed.
+  // patch that failed to load) has nothing armed. Starts the update thread
+  // either way. See the class comment.
   HandleLaunchEvent(LaunchEvent::kShellBuilt);
 }
 
@@ -171,12 +167,9 @@ void Updater::HandleLaunchEvent(LaunchEvent event) {
     ForgetBootPatch();
   }
 
-  // The update thread, outside the lock. Two paths reach here and they do
-  // not share an invariant. After a successful boot the success report has
-  // gone to the updater, so an install can no longer retire the patch we
-  // booted and the patch check names it. After a failed patch load the
-  // failure report was the outcome, nothing is recorded as booted, and the
-  // process is running base code. See the class comment.
+  // The update thread, outside the lock and after the reports above. The
+  // launch start has told the updater which patch is running, so the patch
+  // check names it and an install keeps it. See the class comment.
   // We do not support synchronous updates on launch;
   // users can implement custom check-for-updates using
   // package:shorebird_code_push.

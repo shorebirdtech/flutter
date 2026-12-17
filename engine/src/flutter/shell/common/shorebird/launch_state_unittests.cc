@@ -22,7 +22,7 @@ namespace {
 
 // The ten states of the previous version of this machine, one enum value
 // each, and the phase and forwarded reports each is now. GoldenTable prints
-// them by these names, so its text is that version's table, unchanged.
+// them by these names.
 struct PreviousState {
   const char* name;
   LaunchPhase phase;
@@ -97,7 +97,8 @@ std::string ActionsToString(uint32_t actions) {
 }
 
 // The six once-per-process guards the machine replaced, as they were in
-// updater.cc, reduced to plain bools. The reference the machine must match.
+// updater.cc, reduced to plain bools, plus the one change since: a built Shell
+// starts the update thread. The reference the machine must match.
 struct GuardModel {
   bool launch_started = false;
   bool launch_completed = false;
@@ -152,10 +153,11 @@ struct GuardModel {
         return Apply(LaunchEvent::kLaunchFailed) | MaybeStartUpdateThread();
       case LaunchEvent::kShellBuilt:
         if (launch_paused) {
-          return kNoAction;
+          return MaybeStartUpdateThread();
         }
         launch_paused = true;
-        return launch_completed ? kNoAction : kForwardPaused;
+        return (launch_completed ? kNoAction : kForwardPaused) |
+               MaybeStartUpdateThread();
       case LaunchEvent::kRunBegin:
         if (launch_resumed) {
           return kNoAction;
@@ -196,10 +198,10 @@ std::vector<LaunchMachine> ReachableMachines() {
 }  // namespace
 
 // The launch reports, for every (state, event) pair, as the previous
-// version of this machine spelled them out in a 10x7 table: this text is
-// unchanged from it, so the rules in launch_state.cc do exactly what that
-// table did. A change to the machine's behavior shows up here as a changed
-// row. EveryReachableStateIsInTheTable shows these ten are all the states
+// version of this machine spelled them out in a 10x7 table. A change to the
+// machine's behavior shows up here as a changed row: since that table, every
+// ShellBuilt row also starts the update thread.
+// EveryReachableStateIsInTheTable shows these ten are all the states
 // there are. The update-thread column is the same in every launch state, so
 // this table holds it fixed (configured, no thread yet) and UpdateThreadTable
 // covers it.
@@ -218,7 +220,7 @@ TEST(LaunchStateTest, GoldenTable) {
             "NotStarted + Configure -> NotStarted [-]\n"
             "NotStarted + LaunchStart -> Loading [start]\n"
             "NotStarted + LaunchFailed -> OutcomeReportedNoStart [failure]\n"
-            "NotStarted + ShellBuilt -> PausedNoStart [paused]\n"
+            "NotStarted + ShellBuilt -> PausedNoStart [paused thread]\n"
             "NotStarted + RunBegin -> RunBeganNoStartNoPause [resumed]\n"
             "NotStarted + RunSucceeded -> OutcomeReportedNoStart "
             "[success thread]\n"
@@ -227,28 +229,28 @@ TEST(LaunchStateTest, GoldenTable) {
             "Loading + Configure -> Loading [-]\n"
             "Loading + LaunchStart -> Loading [-]\n"
             "Loading + LaunchFailed -> OutcomeReported [failure]\n"
-            "Loading + ShellBuilt -> Paused [paused]\n"
+            "Loading + ShellBuilt -> Paused [paused thread]\n"
             "Loading + RunBegin -> RunBeganNoPause [resumed]\n"
             "Loading + RunSucceeded -> OutcomeReported [success thread]\n"
             "Loading + RunFailed -> OutcomeReported [failure thread]\n"
             "Paused + Configure -> Paused [-]\n"
             "Paused + LaunchStart -> Paused [-]\n"
             "Paused + LaunchFailed -> OutcomeReported [failure]\n"
-            "Paused + ShellBuilt -> Paused [-]\n"
+            "Paused + ShellBuilt -> Paused [thread]\n"
             "Paused + RunBegin -> Launching [resumed]\n"
             "Paused + RunSucceeded -> OutcomeReported [success thread]\n"
             "Paused + RunFailed -> OutcomeReported [failure thread]\n"
             "Launching + Configure -> Launching [-]\n"
             "Launching + LaunchStart -> Launching [-]\n"
             "Launching + LaunchFailed -> OutcomeReported [failure]\n"
-            "Launching + ShellBuilt -> Launching [-]\n"
+            "Launching + ShellBuilt -> Launching [thread]\n"
             "Launching + RunBegin -> Launching [-]\n"
             "Launching + RunSucceeded -> OutcomeReported [success thread]\n"
             "Launching + RunFailed -> OutcomeReported [failure thread]\n"
             "OutcomeReported + Configure -> OutcomeReported [-]\n"
             "OutcomeReported + LaunchStart -> OutcomeReported [-]\n"
             "OutcomeReported + LaunchFailed -> OutcomeReported [-]\n"
-            "OutcomeReported + ShellBuilt -> OutcomeReported [-]\n"
+            "OutcomeReported + ShellBuilt -> OutcomeReported [thread]\n"
             "OutcomeReported + RunBegin -> OutcomeReported [-]\n"
             "OutcomeReported + RunSucceeded -> OutcomeReported [thread]\n"
             "OutcomeReported + RunFailed -> OutcomeReported [thread]\n"
@@ -258,7 +260,7 @@ TEST(LaunchStateTest, GoldenTable) {
             "PausedNoStart + LaunchStart -> Paused [start]\n"
             "PausedNoStart + LaunchFailed -> OutcomeReportedNoStart "
             "[failure]\n"
-            "PausedNoStart + ShellBuilt -> PausedNoStart [-]\n"
+            "PausedNoStart + ShellBuilt -> PausedNoStart [thread]\n"
             "PausedNoStart + RunBegin -> LaunchingNoStart [resumed]\n"
             "PausedNoStart + RunSucceeded -> OutcomeReportedNoStart "
             "[success thread]\n"
@@ -268,7 +270,7 @@ TEST(LaunchStateTest, GoldenTable) {
             "LaunchingNoStart + LaunchStart -> Launching [start]\n"
             "LaunchingNoStart + LaunchFailed -> OutcomeReportedNoStart "
             "[failure]\n"
-            "LaunchingNoStart + ShellBuilt -> LaunchingNoStart [-]\n"
+            "LaunchingNoStart + ShellBuilt -> LaunchingNoStart [thread]\n"
             "LaunchingNoStart + RunBegin -> LaunchingNoStart [-]\n"
             "LaunchingNoStart + RunSucceeded -> OutcomeReportedNoStart "
             "[success thread]\n"
@@ -281,7 +283,7 @@ TEST(LaunchStateTest, GoldenTable) {
             "RunBeganNoStartNoPause + LaunchFailed -> OutcomeReportedNoStart "
             "[failure]\n"
             "RunBeganNoStartNoPause + ShellBuilt -> LaunchingNoStart "
-            "[paused]\n"
+            "[paused thread]\n"
             "RunBeganNoStartNoPause + RunBegin -> RunBeganNoStartNoPause "
             "[-]\n"
             "RunBeganNoStartNoPause + RunSucceeded -> OutcomeReportedNoStart "
@@ -291,7 +293,7 @@ TEST(LaunchStateTest, GoldenTable) {
             "RunBeganNoPause + Configure -> RunBeganNoPause [-]\n"
             "RunBeganNoPause + LaunchStart -> RunBeganNoPause [-]\n"
             "RunBeganNoPause + LaunchFailed -> OutcomeReported [failure]\n"
-            "RunBeganNoPause + ShellBuilt -> Launching [paused]\n"
+            "RunBeganNoPause + ShellBuilt -> Launching [paused thread]\n"
             "RunBeganNoPause + RunBegin -> RunBeganNoPause [-]\n"
             "RunBeganNoPause + RunSucceeded -> OutcomeReported "
             "[success thread]\n"
@@ -303,7 +305,7 @@ TEST(LaunchStateTest, GoldenTable) {
             "OutcomeReportedNoStart + LaunchFailed -> OutcomeReportedNoStart "
             "[-]\n"
             "OutcomeReportedNoStart + ShellBuilt -> OutcomeReportedNoStart "
-            "[-]\n"
+            "[thread]\n"
             "OutcomeReportedNoStart + RunBegin -> OutcomeReportedNoStart "
             "[-]\n"
             "OutcomeReportedNoStart + RunSucceeded -> OutcomeReportedNoStart "
@@ -326,8 +328,9 @@ TEST(LaunchStateTest, EveryReachableStateIsInTheTable) {
   EXPECT_EQ(reachable.size(), std::size(kPreviousStates));
 }
 
-// The `Init` and update-thread latches, for every event. Only the run
-// outcomes touch the thread, and only Configure touches `configured`.
+// The `Init` and update-thread latches, for every event. Only a built
+// Shell and the run outcomes touch the thread, and only Configure touches
+// `configured`.
 TEST(LaunchStateTest, UpdateThreadTable) {
   struct Phase {
     const char* name;
@@ -375,14 +378,14 @@ TEST(LaunchStateTest, UpdateThreadTable) {
             "Unconfigured + Configure -> Configured [-]\n"
             "Unconfigured + LaunchStart -> Unconfigured [-]\n"
             "Unconfigured + LaunchFailed -> Unconfigured [-]\n"
-            "Unconfigured + ShellBuilt -> Unconfigured [-]\n"
+            "Unconfigured + ShellBuilt -> Unconfigured [not-configured]\n"
             "Unconfigured + RunBegin -> Unconfigured [-]\n"
             "Unconfigured + RunSucceeded -> Unconfigured [not-configured]\n"
             "Unconfigured + RunFailed -> Unconfigured [not-configured]\n"
             "Configured + Configure -> Configured [-]\n"
             "Configured + LaunchStart -> Configured [-]\n"
             "Configured + LaunchFailed -> Configured [-]\n"
-            "Configured + ShellBuilt -> Configured [-]\n"
+            "Configured + ShellBuilt -> ThreadStarted [thread]\n"
             "Configured + RunBegin -> Configured [-]\n"
             "Configured + RunSucceeded -> ThreadStarted [thread]\n"
             "Configured + RunFailed -> ThreadStarted [thread]\n"
@@ -395,7 +398,7 @@ TEST(LaunchStateTest, UpdateThreadTable) {
             "ThreadStarted + RunFailed -> ThreadStarted [-]\n");
 }
 
-// The machine does exactly what the six guards it replaced did, for every
+// The machine does exactly what `GuardModel` does, for every
 // order of events, not just the ones tried here: walks every (machine,
 // guards) pair reachable from a fresh process and checks that each event
 // does the same thing to both. Both have finitely many states, so this
@@ -430,13 +433,14 @@ TEST(LaunchStateTest, MatchesTheGuardsItReplaced) {
       }
     }
   }
-  // 10 launch states, unconfigured or configured, and the two outcome
-  // states once the thread has started (only an outcome starts it).
+  // 10 launch states, unconfigured or configured, and once the thread has
+  // started the six that come after a built Shell or an outcome: Paused,
+  // Launching and Done, each with and without a start.
   std::set<LaunchMachine, MachineLess> machines;
   for (const Pair& pair : seen) {
     machines.insert(pair.first);
   }
-  EXPECT_EQ(machines.size(), 2u * std::size(kPreviousStates) + 2u);
+  EXPECT_EQ(machines.size(), 2u * std::size(kPreviousStates) + 6u);
 }
 
 // No state is redundant: any two reachable states differ in what some

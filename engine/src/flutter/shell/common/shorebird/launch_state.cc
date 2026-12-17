@@ -109,14 +109,16 @@ LaunchTransition NextLaunchState(const LaunchMachine& machine,
     case LaunchEvent::kConfigure:
       result.next.configured = true;
       break;
+    case LaunchEvent::kShellBuilt:
     case LaunchEvent::kRunSucceeded:
     case LaunchEvent::kRunFailed:
-      // Every run outcome may start the update thread, whatever the launch
-      // reports did: a base-code boot after a patch failed to load is the
-      // launch that most needs a replacement patch, and a failed run may be
-      // followed by another engine or a long native session. An updater
-      // that never configured can't check, and must not use up the one
-      // start on behalf of an engine that later does.
+      // A built Shell starts the update thread, so an add-to-app engine that
+      // is built and never run still checks for updates. Run outcomes start
+      // it if no Shell did (the updater configured after it was built). All
+      // three do so whatever the launch reports did: a base-code boot after a
+      // patch failed to load is the launch that most needs a replacement
+      // patch. An updater that never configured can't check, and must not use
+      // up the one start on behalf of an engine that later does.
       if (!machine.configured) {
         result.actions |= kUpdaterNotConfigured;
       } else if (!machine.update_thread_started) {
@@ -126,7 +128,6 @@ LaunchTransition NextLaunchState(const LaunchMachine& machine,
       break;
     case LaunchEvent::kLaunchStart:
     case LaunchEvent::kLaunchFailed:
-    case LaunchEvent::kShellBuilt:
     case LaunchEvent::kRunBegin:
       break;
   }
