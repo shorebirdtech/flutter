@@ -12,6 +12,7 @@ import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/cache.dart';
 import 'package:flutter_tools/src/shorebird/native_build_cache.dart';
 import 'package:flutter_tools/src/shorebird/native_shell_cache_store.dart';
+import 'package:flutter_tools/src/shorebird/native_shell_manifest.dart';
 
 import '../../src/common.dart';
 import '../../src/context.dart';
@@ -280,5 +281,98 @@ void main() {
         expect(logger.statusText.trim(), 'Native build cache: fallback (split_per_abi).');
       },
     );
+
+    testWithoutContext('tryRestore forwards onHit under lookup and supports void hits', () async {
+      final events = <String>[];
+      final cache = ShorebirdNativeBuildCache(
+        enabled: true,
+        platform: FakePlatform(),
+        logger: logger,
+        store: store,
+      );
+      cache.populateEntry('locked', (Directory stagingDir) {
+        stagingDir.childFile('shell.bin').writeAsStringSync('payload');
+      });
+
+      final NativeBuildCacheSwapResult<void>? hit = await cache.tryRestore<void>(
+        key: 'locked',
+        onHit: (Directory entryDir, NativeShellManifest manifest) {
+          events.add('onHit:${manifest.key}');
+          // Copy under the store's per-key lock before returning to async restore.
+          expect(entryDir.childFile('shell.bin').readAsStringSync(), 'payload');
+        },
+        restore: (Directory entryDir) async {
+          events.add('restore');
+          return const NativeBuildCacheSwapResult<void>.hit(null, swapMs: 12);
+        },
+      );
+      expect(hit, isNotNull);
+      expect(hit!.isHit, isTrue);
+      expect(events, <String>['onHit:locked', 'restore']);
+      expect(cache.traceArgs, <String, Object?>{
+        'native_cache': <String, Object?>{'outcome': 'hit', 'swapMs': 12},
+      });
+
+      final NativeBuildCacheSwapResult<void>? miss = await cache.tryRestore<void>(
+        key: 'missing',
+        onHit: (_, _) => fail('onHit must not run on miss'),
+        restore: (_) async => fail('restore must not run on miss'),
+      );
+      expect(miss, isNull);
+      expect(cache.lastRecord?.outcome, NativeBuildCacheOutcome.miss);
+
+      logger.clear();
+      final NativeBuildCacheSwapResult<void>? onHitError = await cache.tryRestore<void>(
+        key: 'locked',
+        onHit: (_, _) => throw StateError('clone failed'),
+        restore: (_) async => fail('restore must not run after onHit throws'),
+      );
+      expect(onHitError, isNull);
+      expect(cache.lastRecord?.fallbackReason, 'swap_error');
+      expect(logger.statusText.trim(), 'Native build cache: fallback (swap_error).');
+    });
+
+    testWithoutContext('populateEntry and recordBypassForCi honor enabled and CI state', () {
+      final disabled = ShorebirdNativeBuildCache(
+        enabled: false,
+        platform: FakePlatform(environment: const <String, String>{'CI': 'true'}),
+        logger: logger,
+        store: store,
+      );
+      disabled.populateEntry('ignored', (_) => fail('should not populate when disabled'));
+      disabled.recordBypassForCi();
+      expect(disabled.lastRecord, isNull);
+      expect(logger.statusText, isEmpty);
+
+      final bypassed = ShorebirdNativeBuildCache(
+        enabled: true,
+        platform: FakePlatform(environment: const <String, String>{'GITHUB_ACTIONS': 'true'}),
+        logger: logger,
+        store: store,
+      );
+      bypassed.populateEntry('ignored', (_) => fail('should not populate on CI'));
+      bypassed.recordBypassForCi();
+      expect(bypassed.lastRecord?.outcome, NativeBuildCacheOutcome.bypassCi);
+      expect(bypassed.lastRecord?.fallbackReason, 'ci_env');
+      expect(
+        logger.statusText.trim(),
+        'Native build cache: bypassed (CI environment detected: GITHUB_ACTIONS).',
+      );
+
+      logger.clear();
+      final enabled = ShorebirdNativeBuildCache(
+        enabled: true,
+        platform: FakePlatform(),
+        logger: logger,
+        store: store,
+      );
+      enabled.recordBypassForCi();
+      expect(enabled.lastRecord, isNull);
+      expect(logger.statusText, isEmpty);
+      // Invalid key and throwing callbacks are swallowed.
+      enabled.populateEntry('../escape', (_) {});
+      enabled.populateEntry('boom', (_) => throw StateError('disk full'));
+      expect(store.lookup('boom').status, NativeShellCacheLookupStatus.miss);
+    });
   });
 }

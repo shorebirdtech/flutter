@@ -92,14 +92,19 @@ void main() {
     return dir;
   }
 
-  File writeCachedShell(FileSystem fs, String path, AndroidArchiveFormat format) {
+  File writeCachedShell(
+    FileSystem fs,
+    String path,
+    AndroidArchiveFormat format, {
+    List<String> abis = const <String>['arm64-v8a'],
+  }) {
     final String lib = format.libPrefix;
     final String assets = format.assetsPrefix;
     writeBytes(
       fs,
       path,
       encodeZip(<String, List<int>>{
-        '${lib}arm64-v8a/libflutter.so': utf8.encode('engine-arm64'),
+        for (final String abi in abis) '$lib$abi/libflutter.so': utf8.encode('engine-$abi'),
         '${lib}arm64-v8a/libapp.so': utf8.encode('old-app'),
         '${assets}stale.txt': utf8.encode('stale'),
         'META-INF/CERT.SF': utf8.encode('old-sig'),
@@ -270,7 +275,12 @@ void main() {
     () async {
       final fs = MemoryFileSystem.test();
       setupProject(fs);
-      final File cached = writeCachedShell(fs, '/cache/shell.aab', AndroidArchiveFormat.aab);
+      final File cached = writeCachedShell(
+        fs,
+        '/cache/shell.aab',
+        AndroidArchiveFormat.aab,
+        abis: const <String>['armeabi-v7a', 'arm64-v8a', 'x86_64'],
+      );
       final _RecordingProcessManager pm = recordingPm(fs);
       final swapper = AndroidNativeShellSwapper(
         fileSystem: fs,
@@ -358,7 +368,12 @@ void main() {
   testWithoutContext('APK multi-ABI release skips symbol extraction, aligns, and signs', () async {
     final fs = MemoryFileSystem.test();
     setupProject(fs);
-    final File cached = writeCachedShell(fs, '/cache/shell.apk', AndroidArchiveFormat.apk);
+    final File cached = writeCachedShell(
+      fs,
+      '/cache/shell.apk',
+      AndroidArchiveFormat.apk,
+      abis: const <String>['armeabi-v7a', 'arm64-v8a'],
+    );
     final _RecordingProcessManager pm = recordingPm(fs);
     final swapper = AndroidNativeShellSwapper(
       fileSystem: fs,
@@ -656,6 +671,7 @@ void main() {
         bool withAssets = true,
         bool withDill = true,
         bool corruptZip = false,
+        List<String> shellAbis = const <String>['arm64-v8a'],
         AndroidShellSignFailure? expectedSignFailure,
       }) async {
         final fs = MemoryFileSystem.test();
@@ -664,7 +680,7 @@ void main() {
             ? (fs.file('/cache/shell.aab')
                 ..createSync(recursive: true)
                 ..writeAsStringSync('not-a-zip'))
-            : writeCachedShell(fs, '/cache/shell.aab', AndroidArchiveFormat.aab);
+            : writeCachedShell(fs, '/cache/shell.aab', AndroidArchiveFormat.aab, abis: shellAbis);
         final File existing = fs.file('/out/app-release.aab')
           ..createSync(recursive: true)
           ..writeAsStringSync('previous-good');
@@ -723,6 +739,10 @@ void main() {
         failObjcopyFlag: '--strip-unneeded',
       );
       await runCase(expected: AndroidShellSwapFailure.zipFailed, corruptZip: true);
+      await runCase(
+        expected: AndroidShellSwapFailure.zipFailed,
+        shellAbis: const <String>['armeabi-v7a'],
+      );
       await runCase(
         expected: AndroidShellSwapFailure.signFailed,
         expectedSignFailure: AndroidShellSignFailure.signFailed,
