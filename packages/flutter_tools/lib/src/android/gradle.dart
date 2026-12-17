@@ -561,6 +561,7 @@ To fix this, you can either:
       androidBuildInfo,
       _fileSystem,
       project.android.buildDirectory,
+      projectDirectory: project.directory,
     );
 
     final BuildInfo buildInfo = androidBuildInfo.buildInfo;
@@ -697,13 +698,13 @@ To fix this, you can either:
       );
     }
 
-    traceSession?.finish(
-      buildTarget: isBuildingBundle ? 'appbundle' : 'apk',
-      printStatus: _logger.printStatus,
-    );
-
     if (isBuildingBundle) {
       final File bundleFile = findBundleFile(project, buildInfo, _logger, _analytics);
+      traceSession?.finish(
+        buildTarget: 'appbundle',
+        printStatus: _logger.printStatus,
+        outputArtifact: bundleFile,
+      );
 
       if ((buildInfo.mode == BuildMode.release) &&
           !(await _isAabStrippedOfDebugSymbols(
@@ -736,6 +737,8 @@ To fix this, you can either:
     final Directory apkDirectory = getApkDirectory(project);
 
     // Generate sha1 for every generated APKs.
+    File? singleApk;
+    var apkCount = 0;
     for (final File apkFile in apkFilesPaths.map(apkDirectory.childFile)) {
       if (!apkFile.existsSync()) {
         _exitWithExpectedFileNotFound(
@@ -763,7 +766,14 @@ To fix this, you can either:
       if (buildInfo.codeSizeDirectory != null) {
         await _performCodeSizeAnalysis('apk', apkFile, androidBuildInfo);
       }
+      singleApk = apkFile;
+      apkCount++;
     }
+    traceSession?.finish(
+      buildTarget: 'apk',
+      printStatus: _logger.printStatus,
+      outputArtifact: apkCount == 1 ? singleApk : null,
+    );
   }
 
   // Checks whether AGP has successfully stripped debug symbols from native libraries
@@ -919,6 +929,7 @@ To fix this, you can either:
       androidBuildInfo,
       _fileSystem,
       project.android.buildDirectory,
+      projectDirectory: project.directory,
     );
 
     final String flutterRoot = _fileSystem.path.absolute(Cache.flutterRoot!);
