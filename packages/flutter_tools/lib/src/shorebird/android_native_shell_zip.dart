@@ -107,6 +107,21 @@ AndroidNativeShellZipResult rewriteAndroidNativeShellZip({
   try {
     final int fileLength = input.lengthSync();
     final ({int cdOffset, List<_CdEntry> entries}) cd = _readCentralDirectory(input, fileLength);
+    if (sortedAbis.isNotEmpty) {
+      final shellAbis = <String>{
+        for (final _CdEntry entry in cd.entries)
+          if (_libAbiFor(entry.name, format, 'libflutter.so') case final String abi) abi,
+      };
+      if (shellAbis.isEmpty ||
+          shellAbis.length != sortedAbis.length ||
+          !shellAbis.containsAll(sortedAbis)) {
+        final List<String> sortedShellAbis = shellAbis.toList()..sort();
+        throw FormatException(
+          'Cached shell libflutter.so ABIs (${sortedShellAbis.join(', ')}) '
+          'do not match requested ABIs (${sortedAbis.join(', ')}).',
+        );
+      }
+    }
     final RandomAccessFile out = output = tempFile.openSync(mode: FileMode.writeOnly);
 
     void record(Uint8List header, {required bool isWritten}) {
@@ -232,11 +247,8 @@ bool _isStrippedEntry(
       name == format.assetsPrefix.substring(0, format.assetsPrefix.length - 1)) {
     return true;
   }
-  if (name.startsWith(format.libPrefix) && name.endsWith('/libapp.so')) {
-    final String rest = name.substring(format.libPrefix.length);
-    if (rest.indexOf('/') == rest.length - '/libapp.so'.length) {
-      return true;
-    }
+  if (_libAbiFor(name, format, 'libapp.so') != null) {
+    return true;
   }
   if (format == AndroidArchiveFormat.aab &&
       name.startsWith(_debugSymbolsPrefix) &&
@@ -249,6 +261,19 @@ bool _isStrippedEntry(
     }
   }
   return false;
+}
+
+String? _libAbiFor(String name, AndroidArchiveFormat format, String libraryFileName) {
+  final suffix = '/$libraryFileName';
+  if (!name.startsWith(format.libPrefix) || !name.endsWith(suffix)) {
+    return null;
+  }
+  final String rest = name.substring(format.libPrefix.length);
+  final int slash = rest.indexOf('/');
+  if (slash <= 0 || slash != rest.length - suffix.length) {
+    return null;
+  }
+  return rest.substring(0, slash);
 }
 
 bool _isMetaInfSignature(String name) {

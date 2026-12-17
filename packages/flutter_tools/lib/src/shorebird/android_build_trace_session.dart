@@ -13,6 +13,7 @@ import '../base/file_system.dart';
 import '../base/io.dart' show Process;
 import '../build_info.dart';
 import '../cache.dart';
+import 'native_build_cache.dart';
 import 'native_fingerprint.dart';
 import 'native_fingerprint_android.dart';
 import 'native_fingerprint_shell.dart';
@@ -222,6 +223,7 @@ class AndroidBuildTraceSession {
     required String buildTarget,
     required void Function(String) printStatus,
     FileSystemEntity? outputArtifact,
+    Map<String, Object?>? nativeCacheArgs,
   }) {
     final postGradleEnd = DateTime.now();
     String? shellHash;
@@ -232,7 +234,7 @@ class AndroidBuildTraceSession {
         // Telemetry must never fail a build.
       }
     }
-    final Map<String, Object?>? buildArgs = _buildTraceArgs(shellHash);
+    final Map<String, Object?>? buildArgs = _buildTraceArgs(shellHash, nativeCacheArgs);
     _tracer
       ..addCompleteEvent(
         name: 'post-gradle processing',
@@ -259,9 +261,9 @@ class AndroidBuildTraceSession {
     BuildTracer.stop();
   }
 
-  Map<String, Object?>? _buildTraceArgs(String? shellHash) {
+  Map<String, Object?>? _buildTraceArgs(String? shellHash, Map<String, Object?>? nativeCacheArgs) {
     final NativeFingerprint? fp = _nativeFingerprint;
-    if (fp == null && shellHash == null) {
+    if (fp == null && shellHash == null && nativeCacheArgs == null) {
       return null;
     }
     return <String, Object?>{
@@ -270,6 +272,7 @@ class AndroidBuildTraceSession {
       if (fp != null) 'native_sources': fp.sourceHashes,
       if (fp != null && !fp.signals.isEmpty) 'native_build_signals': fp.signals.toJson(),
       'native_shell_hash': ?shellHash,
+      ShorebirdNativeBuildCache.traceArgKey: ?nativeCacheArgs,
     };
   }
 }

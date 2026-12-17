@@ -9,6 +9,7 @@ import 'package:flutter_tools/src/base/file_system.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/shorebird/android_build_trace_session.dart';
 import 'package:flutter_tools/src/shorebird/ios_build_trace_session.dart';
+import 'package:flutter_tools/src/shorebird/native_build_cache.dart';
 import 'package:flutter_tools/src/shorebird/native_fingerprint.dart';
 import 'package:shorebird_build_trace/shorebird_build_trace.dart';
 
@@ -238,5 +239,47 @@ void main() {
     expect(BuildTracer.current, isNull);
     final Map<String, Object?> outer = findOuterBuildEvent(fs.file(tracePath), 'flutter build ios');
     expect(outer.containsKey('args'), isFalse);
+  });
+
+  testWithoutContext('Trace sessions emit native_cache args on the outer build span', () {
+    final fs = MemoryFileSystem.test();
+    final Directory buildDir = fs.directory('/wt/app/build')..createSync(recursive: true);
+    final String androidTrace = fs.path.join(buildDir.path, 'android.json');
+    final String iosTrace = fs.path.join(buildDir.path, 'ios.json');
+    const cacheArgs = <String, Object?>{'outcome': 'hit', 'assembleMs': 42, 'swapMs': 8};
+
+    final AndroidBuildTraceSession android = AndroidBuildTraceSession.maybeStart(
+      AndroidBuildInfo(
+        BuildInfo(
+          BuildMode.release,
+          null,
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+          shorebirdTraceFilePath: androidTrace,
+        ),
+      ),
+      fs,
+      buildDir,
+    )!;
+    android.finish(buildTarget: 'appbundle', printStatus: (_) {}, nativeCacheArgs: cacheArgs);
+    final Map<String, Object?> androidOuter = findOuterBuildEvent(
+      fs.file(androidTrace),
+      'flutter build appbundle',
+    );
+    expect(androidOuter['args'], <String, Object?>{
+      ShorebirdNativeBuildCache.traceArgKey: cacheArgs,
+    });
+
+    final IosBuildTraceSession ios = IosBuildTraceSession.maybeStart(
+      shorebirdTraceFilePath: iosTrace,
+      fileSystem: fs,
+      buildDirectoryPath: 'build/ios',
+    )!;
+    ios.finish(buildTarget: 'ios', printStatus: (_) {}, nativeCacheArgs: cacheArgs);
+    final Map<String, Object?> iosOuter = findOuterBuildEvent(
+      fs.file(iosTrace),
+      'flutter build ios',
+    );
+    expect(iosOuter['args'], <String, Object?>{ShorebirdNativeBuildCache.traceArgKey: cacheArgs});
   });
 }

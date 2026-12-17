@@ -181,6 +181,7 @@ void main() {
     final payload = List<int>.generate(4096, (int i) => i % 17);
     final Uint8List zipBytes = encodeZip(<String, List<int>>{
       'base/dex/classes.dex': payload,
+      'base/lib/arm64-v8a/libflutter.so': utf8.encode('flutter'),
       'base/lib/arm64-v8a/libapp.so': utf8.encode('old'),
     });
 
@@ -225,6 +226,7 @@ void main() {
       '/cache/shell.aab',
       encodeZip(<String, List<int>>{
         'base/dex/classes.dex': utf8.encode('dex'),
+        'base/lib/arm64-v8a/libflutter.so': utf8.encode('flutter'),
         arm64Sym: utf8.encode('old-arm64-sym'),
         arm32Sym: utf8.encode('keep-arm32-sym'),
       }),
@@ -755,4 +757,88 @@ void main() {
       }
     },
   );
+
+  testWithoutContext('fails closed when cached shell libflutter.so ABIs differ from requested', () {
+    final fs = MemoryFileSystem.test();
+    final Directory assets = fs.directory('/build/flutter_assets')..createSync(recursive: true);
+    final File arm64App = writeFile(fs, '/build/arm64/libapp.so', utf8.encode('arm64'));
+    final File arm32App = writeFile(fs, '/build/arm32/libapp.so', utf8.encode('arm32'));
+
+    File makeShell(String path, AndroidArchiveFormat format, List<String> abis) => writeFile(
+      fs,
+      path,
+      encodeZip(<String, List<int>>{
+        if (format == AndroidArchiveFormat.aab) 'base/dex/classes.dex': utf8.encode('dex'),
+        if (format == AndroidArchiveFormat.apk) 'classes.dex': utf8.encode('dex'),
+        for (final String abi in abis) '${format.libPrefix}$abi/libflutter.so': utf8.encode(abi),
+      }),
+    );
+
+    for (final (
+          :String label,
+          :AndroidArchiveFormat fmt,
+          :List<String> shell,
+          :Map<String, File> req,
+        )
+        in <({String label, AndroidArchiveFormat fmt, List<String> shell, Map<String, File> req})>[
+          (
+            label: 'aab empty shell abis',
+            fmt: AndroidArchiveFormat.aab,
+            shell: const <String>[],
+            req: <String, File>{'arm64-v8a': arm64App},
+          ),
+          (
+            label: 'apk empty shell abis',
+            fmt: AndroidArchiveFormat.apk,
+            shell: const <String>[],
+            req: <String, File>{'arm64-v8a': arm64App},
+          ),
+          (
+            label: 'shell missing requested abi',
+            fmt: AndroidArchiveFormat.aab,
+            shell: const <String>['arm64-v8a'],
+            req: <String, File>{'arm64-v8a': arm64App, 'armeabi-v7a': arm32App},
+          ),
+          (
+            label: 'shell has extra abi',
+            fmt: AndroidArchiveFormat.apk,
+            shell: const <String>['arm64-v8a', 'armeabi-v7a'],
+            req: <String, File>{'arm64-v8a': arm64App},
+          ),
+          (
+            label: 'shell has disjoint abi',
+            fmt: AndroidArchiveFormat.aab,
+            shell: const <String>['x86_64'],
+            req: <String, File>{'arm64-v8a': arm64App},
+          ),
+        ]) {
+      final File src = makeShell('/cache/shell.zip', fmt, shell);
+      expect(
+        () => rewriteAndroidNativeShellZip(
+          sourceArchive: src,
+          outputFile: fs.file('/out/mismatch.zip'),
+          format: fmt,
+          libAppByAbi: req,
+          flutterAssetsDirectory: assets,
+        ),
+        throwsFormatException,
+        reason: label,
+      );
+      expect(fs.directory('/out').listSync(), isEmpty, reason: label);
+    }
+
+    final File matching = makeShell('/cache/match.apk', AndroidArchiveFormat.apk, const <String>[
+      'armeabi-v7a',
+      'arm64-v8a',
+    ]);
+    final File out = fs.file('/out/match.apk');
+    rewriteAndroidNativeShellZip(
+      sourceArchive: matching,
+      outputFile: out,
+      format: AndroidArchiveFormat.apk,
+      libAppByAbi: <String, File>{'arm64-v8a': arm64App, 'armeabi-v7a': arm32App},
+      flutterAssetsDirectory: assets,
+    );
+    expect(out.existsSync(), isTrue);
+  });
 }
