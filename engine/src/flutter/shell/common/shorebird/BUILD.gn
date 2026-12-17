@@ -199,6 +199,8 @@ if (shorebird_updater_supported && is_apple) {
 # This provides a testable abstraction layer that can be mocked for testing.
 source_set("updater") {
   sources = [
+    "launch_state.cc",
+    "launch_state.h",
     "updater.cc",
     "updater.h",
   ]
@@ -294,6 +296,7 @@ if (enable_unittests) {
 
     sources = [
       "engine_callbacks_unittests.cc",
+      "launch_state_unittests.cc",
       "patch_cache_unittests.cc",
       "shorebird_unittests.cc",
       "snapshots_data_handle_unittests.cc",
