@@ -292,6 +292,22 @@ TEST_F(ConfigureShorebirdTest, SecondEngineStillBootsThePatch) {
   EXPECT_EQ(second_path, "patch.vmcode");
 }
 
+// An update installed between two engines' configures moves next boot. The
+// second engine runs the first one's patch, which the launch reports name.
+TEST_F(ConfigureShorebirdTest, SecondEngineKeepsThePatchAfterAnInstall) {
+  mock_->set_next_boot_patch_path("1/patch.vmcode");
+  std::string first_path;
+  ASSERT_TRUE(
+      ConfigureShorebird(Args("app_id: abc\n", {"1.0.0", "3"}), first_path));
+
+  mock_->set_next_boot_patch_path("2/patch.vmcode");
+  std::string second_path;
+  ASSERT_TRUE(
+      ConfigureShorebird(Args("app_id: abc\n", {"1.0.0", "3"}), second_path));
+  EXPECT_EQ(second_path, "1/patch.vmcode");
+  EXPECT_EQ(mock_->validate_count(), 1);
+}
+
 TEST_F(ConfigureShorebirdTest, FailsWhenNoInitSucceeded) {
   mock_->set_init_result(false);
   std::string patch_path;
@@ -330,6 +346,7 @@ TEST_F(ConfigureShorebirdTest,
   mock_->set_next_boot_patch_assets_dir(
       fml::paths::JoinPaths({temp_dir.path(), "patch_assets"}));
   ASSERT_TRUE(shorebird::Updater::Instance().Init(shorebird::AppConfig{}));
+  shorebird::Updater::Instance().ChooseBootPatch();
 
   Settings settings;
   settings.assets_path =
@@ -461,6 +478,7 @@ TEST_F(ShorebirdRealUpdaterAssetSeamTest,
   config.yaml_config = "app_id: " + app_id + "\nauto_update: false\n";
   config.file_callbacks = {NoOpOpen, NoOpRead, NoOpSeek, NoOpClose};
   ASSERT_TRUE(shorebird::Updater::Instance().Init(config));
+  shorebird::Updater::Instance().ChooseBootPatch();
 
   Settings settings;
   settings.assets_path =

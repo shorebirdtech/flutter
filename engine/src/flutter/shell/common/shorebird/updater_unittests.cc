@@ -115,6 +115,62 @@ TEST_F(UpdaterTest, MockUpdaterTracksNextBootPatchAssetsDirSeparately) {
   EXPECT_EQ(Updater::Instance().NextBootPatchAssetsDir(), "");
 }
 
+// An engine may run long after its patch's code was loaded. An update or a
+// rollback that moves next boot in between must not swap its assets.
+TEST_F(UpdaterTest, BootPatchIsChosenOnce) {
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+  Updater::Instance().ChooseBootPatch();
+
+  mock_->set_next_boot_patch_path("/patches/2/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/2/assets");
+
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "/patches/1/assets");
+  BootPatch second = Updater::Instance().ChooseBootPatch();
+  EXPECT_EQ(second.code_path, "/patches/1/dlc.vmcode");
+  EXPECT_EQ(second.assets_dir, "/patches/1/assets");
+}
+
+// Choosing the release sticks too: an update installed later waits for the
+// next process.
+TEST_F(UpdaterTest, ChoosingTheReleaseSticks) {
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+}
+
+// After a patch fails to load, the process runs the release's code, so it
+// gets the release's assets, even once next boot falls back to another patch.
+TEST_F(UpdaterTest, FailedPatchLoadLeavesNoPatch) {
+  mock_->set_next_boot_patch_path("/patches/2/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/2/assets");
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+  Updater::Instance().ChooseBootPatch();
+  Updater::Instance().ReportLaunchStart();
+  Updater::Instance().ReportLaunchFailure();
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  mock_->set_next_boot_patch_assets_dir("/patches/1/assets");
+
+  EXPECT_EQ(Updater::BootPatchAssetsDir(), "");
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path, "");
+}
+
+// Before any Init succeeds, nothing is remembered.
+TEST_F(UpdaterTest, BootPatchIsNotRememberedWithoutInit) {
+  Updater::Instance().ChooseBootPatch();
+  mock_->set_next_boot_patch_path("/patches/1/dlc.vmcode");
+  ASSERT_TRUE(Updater::Instance().Init(AppConfig{}));
+
+  EXPECT_EQ(Updater::Instance().ChooseBootPatch().code_path,
+            "/patches/1/dlc.vmcode");
+}
+
 TEST_F(UpdaterTest, MockUpdaterResetClearsState) {
   Updater::Instance().ReportLaunchStart();
   Updater::Instance().ReportLaunchSuccess();

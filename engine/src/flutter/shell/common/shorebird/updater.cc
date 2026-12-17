@@ -116,6 +116,8 @@ std::vector<uint64_t> ParseVirtPcOffsets(std::string_view stack_trace) {
 // Static member definitions
 std::unique_ptr<Updater> Updater::instance_;
 std::mutex Updater::instance_mutex_;
+std::mutex Updater::boot_patch_mutex_;
+std::optional<BootPatch> Updater::boot_patch_;
 std::mutex Updater::launch_mutex_;
 std::atomic<LaunchMachine> Updater::launch_machine_{LaunchMachine{}};
 
@@ -142,6 +144,10 @@ void Updater::ResetInstanceForTesting() {
 }
 
 void Updater::ResetLaunchStateForTesting() {
+  {
+    std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+    boot_patch_.reset();
+  }
   std::lock_guard<std::mutex> lock(launch_mutex_);
   launch_machine_.store(LaunchMachine{});
 }
@@ -161,6 +167,26 @@ bool Updater::IsInitialized() {
   return launch_machine_.load().configured;
 }
 
+BootPatch Updater::ChooseBootPatch() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  if (boot_patch_) {
+    return *boot_patch_;
+  }
+  ValidateNextBootPatch();
+  BootPatch patch = {NextBootPatchPath(), NextBootPatchAssetsDir()};
+  // A choice made before any Init succeeded must not stick: a later engine's
+  // Init may succeed.
+  if (IsInitialized()) {
+    boot_patch_ = patch;
+  }
+  return patch;
+}
+
+std::string Updater::BootPatchAssetsDir() {
+  std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+  return boot_patch_ ? boot_patch_->assets_dir : "";
+}
+
 void Updater::ReportLaunchStart() {
   // Only the first engine in a process promotes next_boot -> current_boot in
   // the Rust updater. See the class comment.
@@ -176,6 +202,12 @@ void Updater::ReportLaunchSuccess() {
 }
 
 void Updater::ReportLaunchFailure() {
+  {
+    std::lock_guard<std::mutex> lock(boot_patch_mutex_);
+    if (boot_patch_) {
+      boot_patch_ = BootPatch{};
+    }
+  }
   // Does not start the update thread: a failed patch load is reported before
   // the base-code boot that follows it. See the class comment.
   HandleLaunchEvent(LaunchEvent::kLaunchFailed);

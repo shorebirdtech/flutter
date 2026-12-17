@@ -215,20 +215,16 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
   base_settings.application_library_paths = args.release_app_library_paths;
 #if SHOREBIRD_USE_INTERPRETER
   // The interpreter also executes a linked patch out of the base image, so
-  // there is no booting without it.
-#if FML_OS_IOS
-  SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
-#else
-  // macOS arm64: resolved once per process, as below, for the same race.
+  // there is no booting without it. Resolved once per process, as below, for
+  // the same race.
   if (!vm_snapshot) {
     SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
   }
-#endif  // FML_OS_IOS
 #else
   // Resolved once per process. The base image doesn't change, and the first
   // engine's update thread reads vm_snapshot (FileCallbacksImpl::Open) while a
-  // second engine (desktop multi-window) configures, so replacing it here
-  // would race that read.
+  // second engine (add-to-app, desktop multi-window) configures, so replacing
+  // it here would race that read.
   if (!vm_snapshot) {
     vm_snapshot = DartSnapshot::VMSnapshotFromSettings(base_settings);
   }
@@ -240,17 +236,15 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
 
   // A second engine in the same process (desktop multi-window) gets
   // AlreadyInitialized here, which the updater documents as safe to ignore:
-  // the process is still configured, and the patch path below is the one to
-  // boot. Fail only when no Init in this process has succeeded.
+  // the process is still configured, and boots the patch the first engine
+  // chose. Fail only when no Init in this process has succeeded.
   // https://github.com/shorebirdtech/shorebird/issues/3888
   bool init_result = shorebird::Updater::Instance().Init(config) ||
                      shorebird::Updater::IsInitialized();
 
   FML_LOG(INFO) << "Checking for active patch";
-  shorebird::Updater::Instance().ValidateNextBootPatch();
-  std::string active_path = shorebird::Updater::Instance().NextBootPatchPath();
-  if (!active_path.empty()) {
-    patch_path = active_path;
+  patch_path = shorebird::Updater::Instance().ChooseBootPatch().code_path;
+  if (!patch_path.empty()) {
     FML_LOG(INFO) << "Shorebird updater: patch path: " << patch_path;
   } else {
     FML_LOG(INFO) << "Shorebird updater: no active patch.";
