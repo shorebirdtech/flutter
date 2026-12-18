@@ -259,7 +259,7 @@ void main() {
       expect(homeDir.childDirectory('.shorebird/cache/native_shells').existsSync(), isFalse);
     }, overrides: overrides());
 
-    testUsingContext('populates on miss, ignores failed build, and writes nameFile on hit when absent', () async {
+    testUsingContext('populates on miss, ignores failed build, and updates stale nameFile on hit', () async {
       final pm = globals.processManager as _StubProcessManager;
       final FlutterProject project = FlutterProject.current();
       pm.xcodebuildExitCode = 1;
@@ -301,7 +301,7 @@ void main() {
       expect(traceFile.readAsStringSync(), contains('"native_cache"'));
       expect(traceFile.readAsStringSync(), contains('"outcome":"hit"'));
 
-      // Existing nameFile is preserved on a subsequent hit.
+      // Stale nameFile is overwritten with the restored wrapperName on a subsequent hit.
       nameFile.writeAsStringSync('Custom.app\n');
       pm.recorded.clear();
       await buildMacOS(
@@ -310,7 +310,7 @@ void main() {
         verboseLogging: false,
       );
       expect(pm.ranXcodebuild, isFalse);
-      expect(nameFile.readAsStringSync(), 'Custom.app\n');
+      expect(nameFile.readAsStringSync(), 'Runner.app\n');
     }, overrides: overrides());
 
     testUsingContext(

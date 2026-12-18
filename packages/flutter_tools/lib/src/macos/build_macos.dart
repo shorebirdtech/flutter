@@ -352,10 +352,13 @@ Future<void> buildMacOS({
       );
       final Directory? restoredFromCache = await nativeCacheSession?.tryRestore();
       if (restoredFromCache != null) {
-        if (!flutterProject.macos.nameFile.existsSync() && wrapperName != null) {
-          flutterProject.macos.nameFile
-            ..createSync(recursive: true)
-            ..writeAsStringSync('$wrapperName\n');
+        if (wrapperName != null) {
+          final File nameFile = flutterProject.macos.nameFile;
+          if (!nameFile.existsSync() || nameFile.readAsStringSync().trim() != wrapperName) {
+            nameFile
+              ..createSync(recursive: true)
+              ..writeAsStringSync('$wrapperName\n');
+          }
         }
         statusCancelled = true;
         status.cancel();
