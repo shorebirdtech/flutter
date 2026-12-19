@@ -145,7 +145,15 @@ class AppleNativeShellSigner {
           ..writeAsStringSync(entitlementsXml);
       }
 
-      final ProcessResult? fwResult = _codesign(trimmedIdentity, appFramework.path);
+      String effectiveIdentity = trimmedIdentity;
+      ProcessResult? fwResult = _codesign(effectiveIdentity, appFramework.path);
+      if (fwResult != null && fwResult.exitCode != 0 && _isAmbiguousIdentity(fwResult)) {
+        final String? exactAuthority = _extractSigningAuthority(source);
+        if (exactAuthority != null && exactAuthority != effectiveIdentity) {
+          effectiveIdentity = exactAuthority;
+          fwResult = _codesign(effectiveIdentity, appFramework.path);
+        }
+      }
       if (fwResult == null || fwResult.exitCode != 0) {
         return AppleShellSignResult.failed(
           AppleShellSignFailure.signFrameworkFailed,
@@ -154,7 +162,7 @@ class AppleNativeShellSigner {
       }
 
       final ProcessResult? appResult = _codesign(
-        trimmedIdentity,
+        effectiveIdentity,
         appBundle.path,
         entitlementsPath: entitlementsFile?.path,
       );
@@ -196,6 +204,29 @@ class AppleNativeShellSigner {
         if (entitlementsPath != null) ...<String>['--entitlements', entitlementsPath],
         targetPath,
       ]);
+
+  bool _isAmbiguousIdentity(ProcessResult result) =>
+      '${result.stderr}\n${result.stdout}'.toLowerCase().contains('ambiguous');
+
+  String? _extractSigningAuthority(Directory bundle) {
+    final ProcessResult? info = _run(<String>['codesign', '-dvv', bundle.path]);
+    if (info == null || info.exitCode != 0) {
+      return null;
+    }
+    // codesign -dvv prints signing metadata to stderr; the first Authority=
+    // line is the leaf certificate Xcode signed the cached shell with.
+    final String combined = '${info.stderr}\n${info.stdout}';
+    for (final String line in combined.split('\n')) {
+      final String trimmed = line.trim();
+      if (trimmed.startsWith('Authority=')) {
+        final String authority = trimmed.substring('Authority='.length).trim();
+        if (authority.isNotEmpty) {
+          return authority;
+        }
+      }
+    }
+    return null;
+  }
 
   AppleShellCopyResult _copyWithCloneFallback({
     required Directory source,
