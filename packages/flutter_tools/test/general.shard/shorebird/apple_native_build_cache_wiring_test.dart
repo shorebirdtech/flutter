@@ -213,7 +213,7 @@ void main() {
   testWithoutContext(
     'resolveIosNativeCacheArchs defaults physical release to arm64 and respects ARCHS',
     () {
-      final Artifacts artifacts = Artifacts.test();
+      final artifacts = Artifacts.test();
       expect(
         resolveIosNativeCacheArchs(
           activeArch: null,
@@ -239,7 +239,10 @@ void main() {
           activeArch: null,
           hasWatchCompanion: false,
           environmentType: EnvironmentType.simulator,
-          buildSettings: const <String, String>{'ARCHS': 'arm64 x86_64', 'EXCLUDED_ARCHS': 'x86_64'},
+          buildSettings: const <String, String>{
+            'ARCHS': 'arm64 x86_64',
+            'EXCLUDED_ARCHS': 'x86_64',
+          },
           artifacts: artifacts,
         ),
         <String>['arm64'],

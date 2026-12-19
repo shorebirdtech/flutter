@@ -278,11 +278,7 @@ void main() {
       final String salt = NativeShellManifest.loadOrCreateMachineSalt(
         sandbox.childFile(kNativeCacheMachineSaltFileName),
       );
-      for (final String badTarget in <String>[
-        '/etc/passwd',
-        '../../escape',
-        '../manifest.json',
-      ]) {
+      for (final badTarget in <String>['/etc/passwd', '../../escape', '../manifest.json']) {
         final Directory staging = cacheRoot.childDirectory('.tmp-bad-${badTarget.hashCode}')
           ..createSync();
         staging.childDirectory('sub').createSync();

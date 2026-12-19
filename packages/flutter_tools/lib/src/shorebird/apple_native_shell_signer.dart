@@ -145,7 +145,7 @@ class AppleNativeShellSigner {
           ..writeAsStringSync(entitlementsXml);
       }
 
-      String effectiveIdentity = trimmedIdentity;
+      var effectiveIdentity = trimmedIdentity;
       ProcessResult? fwResult = _codesign(effectiveIdentity, appFramework.path);
       if (fwResult != null && fwResult.exitCode != 0 && _isAmbiguousIdentity(fwResult)) {
         final String? exactAuthority = _extractSigningAuthority(source);
@@ -215,7 +215,7 @@ class AppleNativeShellSigner {
     }
     // codesign -dvv prints signing metadata to stderr; the first Authority=
     // line is the leaf certificate Xcode signed the cached shell with.
-    final String combined = '${info.stderr}\n${info.stdout}';
+    final combined = '${info.stderr}\n${info.stdout}';
     for (final String line in combined.split('\n')) {
       final String trimmed = line.trim();
       if (trimmed.startsWith('Authority=')) {

@@ -86,22 +86,24 @@ List<String> resolveIosNativeCacheArchs({
             .toSet();
   final String? rawArchs = buildSettings['ARCHS']?.trim();
   if (rawArchs != null && rawArchs.isNotEmpty) {
-    final List<String> fromSettings = rawArchs
-        .split(RegExp(r'\s+'))
-        .where((String a) => a.isNotEmpty && !a.startsWith(r'$(') && !excluded.contains(a))
-        .toSet()
-        .toList()
-      ..sort();
+    final List<String> fromSettings =
+        rawArchs
+            .split(RegExp(r'\s+'))
+            .where((String a) => a.isNotEmpty && !a.startsWith(r'$(') && !excluded.contains(a))
+            .toSet()
+            .toList()
+          ..sort();
     if (fromSettings.isNotEmpty) {
       return fromSettings;
     }
   }
-  final List<String> defaults = defaultIOSArchsForEnvironment(environmentType, artifacts)
-      .map((CpuArch arch) => arch.darwinArchName)
-      .where((String a) => !excluded.contains(a))
-      .toSet()
-      .toList()
-    ..sort();
+  final List<String> defaults =
+      defaultIOSArchsForEnvironment(environmentType, artifacts)
+          .map((CpuArch arch) => arch.darwinArchName)
+          .where((String a) => !excluded.contains(a))
+          .toSet()
+          .toList()
+        ..sort();
   return defaults;
 }
 

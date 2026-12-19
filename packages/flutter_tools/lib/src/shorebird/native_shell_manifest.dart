@@ -100,10 +100,7 @@ class NativeShellManifest {
         }
         final String target = entity.targetSync();
         if (!_isSafeInternalSymlinkTarget(rel, target)) {
-          throw FileSystemException(
-            'Unsafe symlink target in cached shell: $target',
-            entity.path,
-          );
+          throw FileSystemException('Unsafe symlink target in cached shell: $target', entity.path);
         }
         symlinks[rel] = target;
         continue;
@@ -313,7 +310,10 @@ class NativeShellManifest {
       }
       for (final MapEntry<String, Object?> entry in rawSymlinks.entries) {
         if (!_isValidRelPath(entry.key) || parsed.containsKey(entry.key)) {
-          return _fail(NativeShellManifestFailure.invalidPath, 'Invalid symlink path: ${entry.key}');
+          return _fail(
+            NativeShellManifestFailure.invalidPath,
+            'Invalid symlink path: ${entry.key}',
+          );
         }
         final Object? target = entry.value;
         if (target is! String || !_isSafeInternalSymlinkTarget(entry.key, target)) {
