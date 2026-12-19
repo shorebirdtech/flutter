@@ -201,5 +201,104 @@ void main() {
       final Directory renamed = f.entry.renameSync(f.root.childDirectory('other_key').path);
       expect(verify(f, entry: renamed).failure, NativeShellManifestFailure.bindingMismatch);
     });
+
+    test('accepts safe internal relative symlinks (macOS frameworks) and catches tampering', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      const key = 'apple_macos_fw';
+      final Directory staging = cacheRoot.childDirectory('.tmp-$key-1')..createSync();
+      final Directory fw = staging.childDirectory(
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework',
+      );
+      fw.childFile('Versions/A/FlutterMacOS')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(utf8.encode('mach-o'));
+      fw.childFile('Versions/A/Resources/Info.plist')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('<plist/>');
+      fw.childLink('Versions/Current').createSync('A');
+      fw.childLink('FlutterMacOS').createSync('Versions/Current/FlutterMacOS');
+      fw.childLink('Resources').createSync('Versions/Current/Resources');
+
+      NativeShellManifest.generate(
+        entryDir: staging,
+        cacheRoot: cacheRoot,
+        machineSalt: salt,
+        key: key,
+      ).writeTo(staging);
+      final Directory entry = staging.renameSync(cacheRoot.childDirectory(key).path);
+
+      final NativeShellManifestVerification ok = NativeShellManifest.verify(
+        entryDir: entry,
+        cacheRoot: cacheRoot,
+        machineSalt: salt,
+      );
+      expect(ok.isValid, isTrue, reason: ok.detail);
+      expect(ok.manifest!.symlinks, <String, String>{
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS':
+            'Versions/Current/FlutterMacOS',
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/Resources':
+            'Versions/Current/Resources',
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/Versions/Current': 'A',
+      });
+
+      // Tampering with symlink target must fail with symlinkDetected.
+      final Link currentLink = entry.childLink(
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/Versions/Current',
+      );
+      currentLink.deleteSync();
+      currentLink.createSync('B');
+      expect(
+        NativeShellManifest.verify(
+          entryDir: entry,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+        ).failure,
+        NativeShellManifestFailure.symlinkDetected,
+      );
+
+      // Deleting a recorded symlink must fail with missingFile.
+      currentLink.deleteSync();
+      expect(
+        NativeShellManifest.verify(
+          entryDir: entry,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+        ).failure,
+        NativeShellManifestFailure.missingFile,
+      );
+    });
+
+    test('generate rejects absolute, escaping, and manifest-targeting symlinks', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      for (final String badTarget in <String>[
+        '/etc/passwd',
+        '../../escape',
+        '../manifest.json',
+      ]) {
+        final Directory staging = cacheRoot.childDirectory('.tmp-bad-${badTarget.hashCode}')
+          ..createSync();
+        staging.childDirectory('sub').createSync();
+        staging.childLink('sub/bad').createSync(badTarget);
+        expect(
+          () => NativeShellManifest.generate(
+            entryDir: staging,
+            cacheRoot: cacheRoot,
+            machineSalt: salt,
+            key: 'bad_key',
+          ),
+          throwsA(isA<FileSystemException>()),
+          reason: 'Should reject target: $badTarget',
+        );
+        staging.deleteSync(recursive: true);
+      }
+    });
   });
 }

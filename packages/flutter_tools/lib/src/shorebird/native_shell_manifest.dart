@@ -60,6 +60,7 @@ class NativeShellManifest {
     required this.key,
     required this.files,
     required this.bindingMac,
+    this.symlinks = const <String, String>{},
   });
 
   static const int currentSchemaVersion = 1;
@@ -67,10 +68,12 @@ class NativeShellManifest {
   final int schemaVersion;
   final String key;
   final Map<String, NativeShellManifestFileEntry> files;
+  final Map<String, String> symlinks;
   final String bindingMac;
 
-  /// Generates a machine-bound SHA-256 manifest for regular files under [entryDir],
-  /// bound to [machineSalt], canonical [cacheRoot], and [key].
+  /// Generates a machine-bound SHA-256 manifest for regular files and safe
+  /// internal relative symlinks under [entryDir], bound to [machineSalt],
+  /// canonical [cacheRoot], and [key].
   static NativeShellManifest generate({
     required Directory entryDir,
     required Directory cacheRoot,
@@ -88,9 +91,22 @@ class NativeShellManifest {
       throw FileSystemException('Entry directory must be a real directory', entryDir.path);
     }
     final entries = <String, NativeShellManifestFileEntry>{};
+    final symlinks = <String, String>{};
     for (final FileSystemEntity entity in entryDir.listSync(recursive: true, followLinks: false)) {
       if (entity is Link) {
-        throw FileSystemException('Symlinks are not allowed in cached shells', entity.path);
+        final String rel = _relPosix(fs, entryDir.path, entity.path);
+        if (!_isValidRelPath(rel)) {
+          throw FileSystemException('Invalid symlink path in cached shell', entity.path);
+        }
+        final String target = entity.targetSync();
+        if (!_isSafeInternalSymlinkTarget(rel, target)) {
+          throw FileSystemException(
+            'Unsafe symlink target in cached shell: $target',
+            entity.path,
+          );
+        }
+        symlinks[rel] = target;
+        continue;
       }
       if (entity is Directory) {
         continue;
@@ -108,17 +124,20 @@ class NativeShellManifest {
       entries[rel] = _hashFile(entity);
     }
     final Map<String, NativeShellManifestFileEntry> sorted = _sortEntries(entries);
+    final Map<String, String> sortedSymlinks = _sortSymlinks(symlinks);
     final String mac = _bindingMac(
       currentSchemaVersion,
       _canonicalPath(cacheRoot),
       key,
       sorted,
+      sortedSymlinks,
       machineSalt,
     );
     return NativeShellManifest(
       schemaVersion: currentSchemaVersion,
       key: key,
       files: sorted,
+      symlinks: sortedSymlinks,
       bindingMac: mac,
     );
   }
@@ -133,6 +152,7 @@ class NativeShellManifest {
         for (final MapEntry<String, NativeShellManifestFileEntry> e in files.entries)
           e.key: <String, Object>{'size': e.value.sizeBytes, 'sha256': e.value.sha256Hex},
       },
+      if (symlinks.isNotEmpty) 'symlinks': symlinks,
     };
     entryDir
         .childFile(kNativeShellManifestFileName)
@@ -189,6 +209,7 @@ class NativeShellManifest {
       canonicalRoot,
       manifest.key,
       manifest.files,
+      manifest.symlinks,
       machineSalt,
     );
     if (!_constantTimeEquals(expectedMac, manifest.bindingMac)) {
@@ -284,11 +305,32 @@ class NativeShellManifest {
       }
       parsed[entry.key] = NativeShellManifestFileEntry(sizeBytes: size, sha256Hex: digest);
     }
+    final parsedSymlinks = <String, String>{};
+    final Object? rawSymlinks = decoded['symlinks'];
+    if (rawSymlinks != null) {
+      if (rawSymlinks is! Map<String, Object?>) {
+        return _fail(NativeShellManifestFailure.invalidJson, 'Symlinks field must be an object.');
+      }
+      for (final MapEntry<String, Object?> entry in rawSymlinks.entries) {
+        if (!_isValidRelPath(entry.key) || parsed.containsKey(entry.key)) {
+          return _fail(NativeShellManifestFailure.invalidPath, 'Invalid symlink path: ${entry.key}');
+        }
+        final Object? target = entry.value;
+        if (target is! String || !_isSafeInternalSymlinkTarget(entry.key, target)) {
+          return _fail(
+            NativeShellManifestFailure.symlinkDetected,
+            'Unsafe symlink target for ${entry.key}.',
+          );
+        }
+        parsedSymlinks[entry.key] = target;
+      }
+    }
     return NativeShellManifestVerification.valid(
       NativeShellManifest(
         schemaVersion: version,
         key: key,
         files: _sortEntries(parsed),
+        symlinks: _sortSymlinks(parsedSymlinks),
         bindingMac: mac,
       ),
     );
@@ -300,13 +342,30 @@ class NativeShellManifest {
     NativeShellManifest manifest,
   ) {
     final seen = <String>{};
+    final seenSymlinks = <String>{};
     try {
       for (final FileSystemEntity entity in entryDir.listSync(
         recursive: true,
         followLinks: false,
       )) {
         if (entity is Link) {
-          return _fail(NativeShellManifestFailure.symlinkDetected, 'Symlink at ${entity.path}.');
+          final String rel = _relPosix(fs, entryDir.path, entity.path);
+          if (rel == kNativeShellManifestFileName) {
+            return _fail(NativeShellManifestFailure.symlinkDetected, 'Manifest file is a symlink.');
+          }
+          final String? expectedTarget = manifest.symlinks[rel];
+          if (expectedTarget == null) {
+            return _fail(NativeShellManifestFailure.symlinkDetected, 'Symlink at ${entity.path}.');
+          }
+          final String actualTarget = entity.targetSync();
+          if (actualTarget != expectedTarget || !_isSafeInternalSymlinkTarget(rel, actualTarget)) {
+            return _fail(
+              NativeShellManifestFailure.symlinkDetected,
+              'Symlink target mismatch at $rel.',
+            );
+          }
+          seenSymlinks.add(rel);
+          continue;
         }
         if (entity is Directory) {
           continue;
@@ -337,6 +396,12 @@ class NativeShellManifest {
     if (seen.length != manifest.files.length) {
       final String missing = manifest.files.keys.firstWhere((String p) => !seen.contains(p));
       return _fail(NativeShellManifestFailure.missingFile, 'Missing cached file: $missing');
+    }
+    if (seenSymlinks.length != manifest.symlinks.length) {
+      final String missing = manifest.symlinks.keys.firstWhere(
+        (String p) => !seenSymlinks.contains(p),
+      );
+      return _fail(NativeShellManifestFailure.missingFile, 'Missing cached symlink: $missing');
     }
     return NativeShellManifestVerification.valid(manifest);
   }
@@ -370,6 +435,7 @@ class NativeShellManifest {
     String canonicalRoot,
     String key,
     Map<String, NativeShellManifestFileEntry> files,
+    Map<String, String> symlinks,
     String machineSalt,
   ) {
     final payload = <Object>[
@@ -380,6 +446,10 @@ class NativeShellManifest {
         for (final MapEntry<String, NativeShellManifestFileEntry> e in files.entries)
           <Object>[e.key, e.value.sizeBytes, e.value.sha256Hex],
       ],
+      if (symlinks.isNotEmpty)
+        <List<Object>>[
+          for (final MapEntry<String, String> e in symlinks.entries) <Object>[e.key, e.value],
+        ],
     ];
     return Hmac(
       sha256,
@@ -412,11 +482,46 @@ class NativeShellManifest {
     return path.split('/').every((String s) => s.isNotEmpty && s != '.' && s != '..');
   }
 
+  static bool _isSafeInternalSymlinkTarget(String relPosix, String target) {
+    if (target.isEmpty ||
+        target.startsWith('/') ||
+        target.contains(r'\') ||
+        target.contains('\x00') ||
+        RegExp(r'^[a-zA-Z]:').hasMatch(target)) {
+      return false;
+    }
+    final List<String> parts = relPosix.split('/');
+    parts.removeLast();
+    for (final String segment in target.split('/')) {
+      if (segment.isEmpty || segment == '.') {
+        continue;
+      }
+      if (segment == '..') {
+        if (parts.isEmpty) {
+          return false;
+        }
+        parts.removeLast();
+      } else {
+        parts.add(segment);
+      }
+    }
+    if (parts.isEmpty) {
+      return false;
+    }
+    final String resolved = parts.join('/');
+    return resolved != kNativeShellManifestFileName;
+  }
+
   static Map<String, NativeShellManifestFileEntry> _sortEntries(
     Map<String, NativeShellManifestFileEntry> entries,
   ) {
     final List<String> keys = entries.keys.toList()..sort();
     return <String, NativeShellManifestFileEntry>{for (final String k in keys) k: entries[k]!};
+  }
+
+  static Map<String, String> _sortSymlinks(Map<String, String> symlinks) {
+    final List<String> keys = symlinks.keys.toList()..sort();
+    return <String, String>{for (final String k in keys) k: symlinks[k]!};
   }
 
   static bool _constantTimeEquals(String a, String b) {
