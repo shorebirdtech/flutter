@@ -16,8 +16,10 @@ const String kNativeShellManifestFileName = 'manifest.json';
 const String kNativeCacheMachineSaltFileName = '.native_cache_machine_id';
 const int _kHashChunkBytes = 64 * 1024;
 const int _kSaltByteLength = 32;
+const int _kMaxSymlinkHops = 40;
 final RegExp _kSha256Hex = RegExp(r'^[0-9a-f]{64}$');
 final RegExp _kSaltHex = RegExp(r'^[0-9a-f]{32,}$');
+final RegExp _kWindowsDrivePrefix = RegExp(r'^[a-zA-Z]:');
 
 enum NativeShellManifestFailure {
   missingManifest,
@@ -92,6 +94,7 @@ class NativeShellManifest {
     }
     final entries = <String, NativeShellManifestFileEntry>{};
     final symlinks = <String, String>{};
+    final String canonicalEntryDir = _canonicalPath(entryDir);
     for (final FileSystemEntity entity in entryDir.listSync(recursive: true, followLinks: false)) {
       if (entity is Link) {
         final String rel = _relPosix(fs, entryDir.path, entity.path);
@@ -101,6 +104,9 @@ class NativeShellManifest {
         final String target = entity.targetSync();
         if (!_isSafeInternalSymlinkTarget(rel, target)) {
           throw FileSystemException('Unsafe symlink target in cached shell: $target', entity.path);
+        }
+        if (!_isResolvedSymlinkWithinEntryDir(fs, canonicalEntryDir, entity)) {
+          throw FileSystemException('Symlink resolves outside cached shell: $target', entity.path);
         }
         symlinks[rel] = target;
         continue;
@@ -119,6 +125,9 @@ class NativeShellManifest {
         throw FileSystemException('Invalid relative path in cached shell', entity.path);
       }
       entries[rel] = _hashFile(entity);
+    }
+    if (!_areSafeInternalSymlinks(symlinks)) {
+      throw FileSystemException('Unsafe symlink chain in cached shell', entryDir.path);
     }
     final Map<String, NativeShellManifestFileEntry> sorted = _sortEntries(entries);
     final Map<String, String> sortedSymlinks = _sortSymlinks(symlinks);
@@ -324,6 +333,12 @@ class NativeShellManifest {
         }
         parsedSymlinks[entry.key] = target;
       }
+      if (!_areSafeInternalSymlinks(parsedSymlinks)) {
+        return _fail(
+          NativeShellManifestFailure.symlinkDetected,
+          'Unsafe symlink chain in manifest.',
+        );
+      }
     }
     return NativeShellManifestVerification.valid(
       NativeShellManifest(
@@ -341,9 +356,13 @@ class NativeShellManifest {
     Directory entryDir,
     NativeShellManifest manifest,
   ) {
+    if (!_areSafeInternalSymlinks(manifest.symlinks)) {
+      return _fail(NativeShellManifestFailure.symlinkDetected, 'Unsafe symlink chain in manifest.');
+    }
     final seen = <String>{};
     final seenSymlinks = <String>{};
     try {
+      final String canonicalEntryDir = _canonicalPath(entryDir);
       for (final FileSystemEntity entity in entryDir.listSync(
         recursive: true,
         followLinks: false,
@@ -362,6 +381,12 @@ class NativeShellManifest {
             return _fail(
               NativeShellManifestFailure.symlinkDetected,
               'Symlink target mismatch at $rel.',
+            );
+          }
+          if (!_isResolvedSymlinkWithinEntryDir(fs, canonicalEntryDir, entity)) {
+            return _fail(
+              NativeShellManifestFailure.symlinkDetected,
+              'Symlink resolves outside cached shell at $rel.',
             );
           }
           seenSymlinks.add(rel);
@@ -482,34 +507,71 @@ class NativeShellManifest {
     return path.split('/').every((String s) => s.isNotEmpty && s != '.' && s != '..');
   }
 
-  static bool _isSafeInternalSymlinkTarget(String relPosix, String target) {
-    if (target.isEmpty ||
-        target.startsWith('/') ||
-        target.contains(r'\') ||
-        target.contains('\x00') ||
-        RegExp(r'^[a-zA-Z]:').hasMatch(target)) {
+  static bool _isSafeSymlinkTargetSyntax(String target) =>
+      target.isNotEmpty &&
+      !target.startsWith('/') &&
+      !target.contains(r'\') &&
+      !target.contains('\x00') &&
+      !_kWindowsDrivePrefix.hasMatch(target);
+
+  static bool _isSafeInternalSymlinkTarget(String relPosix, String target) =>
+      _resolveSymlinkTarget(relPosix, target, const <String, String>{});
+
+  static bool _areSafeInternalSymlinks(Map<String, String> symlinks) {
+    for (final MapEntry<String, String> entry in symlinks.entries) {
+      if (!_resolveSymlinkTarget(entry.key, entry.value, symlinks)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _resolveSymlinkTarget(String relPosix, String target, Map<String, String> symlinks) {
+    if (!_isSafeSymlinkTargetSyntax(target)) {
       return false;
     }
-    final List<String> parts = relPosix.split('/');
-    parts.removeLast();
-    for (final String segment in target.split('/')) {
+    final List<String> parentParts = relPosix.split('/')..removeLast();
+    final resolved = <String>[];
+    final pending = <String>[...target.split('/').reversed, ...parentParts.reversed];
+    var hops = 0;
+    while (pending.isNotEmpty) {
+      final String segment = pending.removeLast();
       if (segment.isEmpty || segment == '.') {
         continue;
       }
       if (segment == '..') {
-        if (parts.isEmpty) {
+        if (resolved.isEmpty) {
           return false;
         }
-        parts.removeLast();
-      } else {
-        parts.add(segment);
+        resolved.removeLast();
+        continue;
+      }
+      resolved.add(segment);
+      final String? linkTarget = symlinks[resolved.join('/')];
+      if (linkTarget != null) {
+        hops++;
+        if (hops > _kMaxSymlinkHops || !_isSafeSymlinkTargetSyntax(linkTarget)) {
+          return false;
+        }
+        resolved.removeLast();
+        pending.addAll(linkTarget.split('/').reversed);
       }
     }
-    if (parts.isEmpty) {
+    if (resolved.isEmpty) {
       return false;
     }
-    final String resolved = parts.join('/');
-    return resolved != kNativeShellManifestFileName;
+    return resolved.join('/') != kNativeShellManifestFileName;
+  }
+
+  static bool _isResolvedSymlinkWithinEntryDir(FileSystem fs, String canonicalEntryDir, Link link) {
+    if (fs.typeSync(link.path) == FileSystemEntityType.notFound) {
+      return true;
+    }
+    final String resolvedTarget = fs.path.canonicalize(link.resolveSymbolicLinksSync());
+    if (!fs.path.isWithin(canonicalEntryDir, resolvedTarget)) {
+      return false;
+    }
+    return _relPosix(fs, canonicalEntryDir, resolvedTarget) != kNativeShellManifestFileName;
   }
 
   static Map<String, NativeShellManifestFileEntry> _sortEntries(

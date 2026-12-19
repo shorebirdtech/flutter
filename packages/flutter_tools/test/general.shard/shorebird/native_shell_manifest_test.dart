@@ -296,5 +296,111 @@ void main() {
         staging.deleteSync(recursive: true);
       }
     });
+
+    test('rejects chained symlink escape in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      sandbox.childFile('outside').writeAsStringSync('secret');
+
+      // Missing target (dangling) and existing target must both fail generate.
+      for (final target in <String>['dirlink/../../outside_missing', 'dirlink/../../outside']) {
+        final Directory staging = cacheRoot.childDirectory('.tmp-chain-${target.hashCode}')
+          ..createSync();
+        staging.childDirectory('a/b').createSync(recursive: true);
+        staging.childLink('a/b/dirlink').createSync('..');
+        staging.childLink('a/b/escape').createSync(target);
+        expect(
+          () => NativeShellManifest.generate(
+            entryDir: staging,
+            cacheRoot: cacheRoot,
+            machineSalt: salt,
+            key: 'chain_escape',
+          ),
+          throwsA(isA<FileSystemException>()),
+          reason: 'generate should reject chained escape: $target',
+        );
+        staging.deleteSync(recursive: true);
+      }
+
+      // Crafted manifest with chained escape must fail verify with symlinkDetected.
+      final _Fixture f = buildFixture();
+      f.entry.childDirectory('a/b').createSync(recursive: true);
+      f.entry.childLink('a/b/dirlink').createSync('..');
+      f.entry.childLink('a/b/escape').createSync('dirlink/../../outside');
+      final File manifestFile = f.entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{
+        'a/b/dirlink': '..',
+        'a/b/escape': 'dirlink/../../outside',
+      };
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+      expect(verify(f).failure, NativeShellManifestFailure.symlinkDetected);
+    });
+
+    test('rejects chained symlink to manifest.json in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      final Directory staging = cacheRoot.childDirectory('.tmp-chain-manifest')..createSync();
+      staging.childDirectory('a/b').createSync(recursive: true);
+      staging.childLink('a/b/dirlink').createSync('..');
+      staging.childLink('a/b/to_manifest').createSync('dirlink/../manifest.json');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: staging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'chain_manifest',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final _Fixture f = buildFixture();
+      f.entry.childDirectory('a/b').createSync(recursive: true);
+      f.entry.childLink('a/b/dirlink').createSync('..');
+      f.entry.childLink('a/b/to_manifest').createSync('dirlink/../manifest.json');
+      final File manifestFile = f.entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{
+        'a/b/dirlink': '..',
+        'a/b/to_manifest': 'dirlink/../manifest.json',
+      };
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+      expect(verify(f).failure, NativeShellManifestFailure.symlinkDetected);
+    });
+
+    test('rejects symlink cycles in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      final Directory staging = cacheRoot.childDirectory('.tmp-cycle')..createSync();
+      staging.childLink('a').createSync('b');
+      staging.childLink('b').createSync('a');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: staging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'cycle_key',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final _Fixture f = buildFixture();
+      f.entry.childLink('a').createSync('b');
+      f.entry.childLink('b').createSync('a');
+      final File manifestFile = f.entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{'a': 'b', 'b': 'a'};
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+      expect(verify(f).failure, NativeShellManifestFailure.symlinkDetected);
+    });
   });
 }
