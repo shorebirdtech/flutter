@@ -149,7 +149,9 @@ class AppleNativeShellSigner {
       ProcessResult? fwResult = _codesign(effectiveIdentity, appFramework.path);
       if (fwResult != null && fwResult.exitCode != 0 && _isAmbiguousIdentity(fwResult)) {
         final String? exactAuthority = _extractSigningAuthority(source);
-        if (exactAuthority != null && exactAuthority != effectiveIdentity) {
+        if (exactAuthority != null &&
+            exactAuthority != effectiveIdentity &&
+            _matchesRequestedIdentity(exactAuthority, trimmedIdentity)) {
           effectiveIdentity = exactAuthority;
           fwResult = _codesign(effectiveIdentity, appFramework.path);
         }
@@ -208,6 +210,24 @@ class AppleNativeShellSigner {
   bool _isAmbiguousIdentity(ProcessResult result) =>
       '${result.stderr}\n${result.stdout}'.toLowerCase().contains('ambiguous');
 
+  static const Map<String, String> _legacyIdentityAliases = <String, String>{
+    'iPhone Developer': 'Apple Development',
+    'iPhone Distribution': 'Apple Distribution',
+    'Mac Developer': 'Apple Development',
+    '3rd Party Mac Developer Application': 'Apple Distribution',
+  };
+
+  bool _matchesRequestedIdentity(String authority, String requestedIdentity) {
+    if (authority.startsWith('-')) {
+      return false;
+    }
+    if (authority.startsWith(requestedIdentity)) {
+      return true;
+    }
+    final String? mapped = _legacyIdentityAliases[requestedIdentity];
+    return mapped != null && authority.startsWith(mapped);
+  }
+
   String? _extractSigningAuthority(Directory bundle) {
     final ProcessResult? info = _run(<String>['codesign', '-dvv', bundle.path]);
     if (info == null || info.exitCode != 0) {
@@ -215,14 +235,12 @@ class AppleNativeShellSigner {
     }
     // codesign -dvv prints signing metadata to stderr; the first Authority=
     // line is the leaf certificate Xcode signed the cached shell with.
-    final combined = '${info.stderr}\n${info.stdout}';
-    for (final String line in combined.split('\n')) {
+    final stderr = info.stderr as String;
+    for (final String line in stderr.split('\n')) {
       final String trimmed = line.trim();
       if (trimmed.startsWith('Authority=')) {
         final String authority = trimmed.substring('Authority='.length).trim();
-        if (authority.isNotEmpty) {
-          return authority;
-        }
+        return authority.isEmpty ? null : authority;
       }
     }
     return null;

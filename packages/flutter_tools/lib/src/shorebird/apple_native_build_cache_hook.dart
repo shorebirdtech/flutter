@@ -82,14 +82,14 @@ List<String> resolveIosNativeCacheArchs({
       ? const <String>{}
       : rawExcluded
             .split(RegExp(r'\s+'))
-            .where((String a) => a.isNotEmpty && !a.startsWith(r'$('))
+            .where((String a) => a.isNotEmpty && !a.startsWith(r'$'))
             .toSet();
   final String? rawArchs = buildSettings['ARCHS']?.trim();
   if (rawArchs != null && rawArchs.isNotEmpty) {
     final List<String> fromSettings =
         rawArchs
             .split(RegExp(r'\s+'))
-            .where((String a) => a.isNotEmpty && !a.startsWith(r'$(') && !excluded.contains(a))
+            .where((String a) => a.isNotEmpty && !a.startsWith(r'$') && !excluded.contains(a))
             .toSet()
             .toList()
           ..sort();

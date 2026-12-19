@@ -228,6 +228,16 @@ void main() {
         resolveIosNativeCacheArchs(
           activeArch: null,
           hasWatchCompanion: false,
+          environmentType: EnvironmentType.physical,
+          buildSettings: const <String, String>{'ARCHS': r'${ARCHS_STANDARD}'},
+          artifacts: artifacts,
+        ),
+        <String>['arm64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: null,
+          hasWatchCompanion: false,
           environmentType: EnvironmentType.simulator,
           buildSettings: const <String, String>{},
           artifacts: artifacts,
@@ -251,11 +261,21 @@ void main() {
         resolveIosNativeCacheArchs(
           activeArch: CpuArch.arm64,
           hasWatchCompanion: false,
-          environmentType: EnvironmentType.physical,
+          environmentType: EnvironmentType.simulator,
           buildSettings: const <String, String>{},
           artifacts: artifacts,
         ),
         <String>['arm64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: CpuArch.arm64,
+          hasWatchCompanion: true,
+          environmentType: EnvironmentType.simulator,
+          buildSettings: const <String, String>{},
+          artifacts: artifacts,
+        ),
+        <String>['arm64', 'x86_64'],
       );
     },
   );
