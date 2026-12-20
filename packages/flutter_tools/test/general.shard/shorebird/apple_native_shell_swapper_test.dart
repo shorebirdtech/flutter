@@ -59,27 +59,22 @@ void main() {
   String stagingFor(FileSystem fs, AppleNativeShellSwapRequest req) =>
       makeSwapper(fs, FakeProcessManager.empty()).stagingDirectoryFor(req).path;
 
-  List<String> assembleCmd(
-    String staging, {
-    bool isMacOS = false,
-    String? identity,
-    String archs = 'arm64',
-  }) => <String>[
-    '$_kFlutterRoot/bin/flutter',
-    'assemble',
-    '--no-version-check',
-    '--output=$staging',
-    '-dTargetPlatform=${isMacOS ? 'darwin' : 'ios'}',
-    '-dTargetFile=lib/main.dart',
-    '-dBuildMode=release',
-    '-dDartObfuscation=false',
-    '-dTrackWidgetCreation=false',
-    '-dTreeShakeIcons=true',
-    if (!isMacOS) '-dSdkRoot=$_kSdkRoot',
-    '-d${isMacOS ? 'DarwinArchs' : 'IosArchs'}=$archs',
-    if (!isMacOS && identity != null) '-dCodesignIdentity=$identity',
-    'release_${isMacOS ? 'macos' : 'ios'}_bundle_flutter_assets',
-  ];
+  List<String> assembleCmd(String staging, {bool isMacOS = false, String archs = 'arm64'}) =>
+      <String>[
+        '$_kFlutterRoot/bin/flutter',
+        'assemble',
+        '--no-version-check',
+        '--output=$staging',
+        '-dTargetPlatform=${isMacOS ? 'darwin' : 'ios'}',
+        '-dTargetFile=lib/main.dart',
+        '-dBuildMode=release',
+        '-dDartObfuscation=false',
+        '-dTrackWidgetCreation=false',
+        '-dTreeShakeIcons=true',
+        if (!isMacOS) '-dSdkRoot=$_kSdkRoot',
+        '-d${isMacOS ? 'DarwinArchs' : 'IosArchs'}=$archs',
+        'release_${isMacOS ? 'macos' : 'ios'}_bundle_flutter_assets',
+      ];
 
   FakeCommand copyCmd(FileSystem fs, String src, String dst) => FakeCommand(
     command: <String>['cp', '-cR', src, dst],
@@ -129,7 +124,7 @@ void main() {
 
     final pm = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(
-        command: assembleCmd(staging, identity: _kIdentity),
+        command: assembleCmd(staging),
         workingDirectory: _kProjectDir,
         onRun: (_) {
           writeFile(fs, '$staging/App.framework/App', 'new-aot');
@@ -219,7 +214,7 @@ void main() {
 
     final pm = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(
-        command: assembleCmd(staging, identity: _kIdentity),
+        command: assembleCmd(staging),
         workingDirectory: _kProjectDir,
         onRun: (_) {
           writeFile(fs, '$staging/App.framework/App', 'ipa-aot');
@@ -325,7 +320,7 @@ void main() {
 
     final pmSignFail = FakeProcessManager.list(<FakeCommand>[
       FakeCommand(
-        command: assembleCmd(staging, identity: _kIdentity),
+        command: assembleCmd(staging),
         workingDirectory: _kProjectDir,
         onRun: (_) {
           writeFile(fs, '$staging/App.framework/App', 'aot');
@@ -564,6 +559,92 @@ void main() {
     expect(devCached.appDill?.path, devDill);
     expect(fs.file(devDill).readAsStringSync(), 'dev-v1');
   });
+
+  testWithoutContext(
+    'omits -dCodesignIdentity during flutter assemble and disambiguates ambiguous iOS identity',
+    () async {
+      final fs = MemoryFileSystem.test();
+      const cached = '/cache/Runner.app';
+      const out = '/app/build/ios/iphoneos/Runner.app';
+      const dill = '/app/.dart_tool/flutter_build/hash_ambig/app.dill';
+      const genericIdentity = 'Apple Development';
+      const exactIdentity = 'Apple Development: Jane Doe (ABCDE12345)';
+      writeFile(fs, '$cached/Runner', 'native-bin');
+
+      final AppleNativeShellSwapRequest req = makeRequest(
+        fs,
+        target: AppleNativeShellTarget.ios,
+        cachedPath: cached,
+        outputPath: out,
+        identity: genericIdentity,
+      );
+      final String staging = stagingFor(fs, req);
+
+      final List<String> expectedAssemble = assembleCmd(staging);
+      expect(expectedAssemble.any((String a) => a.startsWith('-dCodesignIdentity=')), isFalse);
+
+      final pm = FakeProcessManager.list(<FakeCommand>[
+        FakeCommand(
+          command: expectedAssemble,
+          workingDirectory: _kProjectDir,
+          onRun: (_) {
+            writeFile(fs, '$staging/App.framework/App', 'new-aot');
+            writeFile(fs, '$staging/.last_build_id', 'hash_ambig');
+            writeFile(fs, dill, 'dill-bytes');
+          },
+        ),
+        copyCmd(fs, cached, out),
+        copyCmd(fs, '$staging/App.framework', '$out/Frameworks/App.framework'),
+        const FakeCommand(command: <String>['codesign', '-d', '--entitlements', '-', '--xml', out]),
+        const FakeCommand(
+          command: <String>[
+            'codesign',
+            '--force',
+            '--preserve-metadata=identifier,flags,runtime',
+            '--sign',
+            genericIdentity,
+            '$out/Frameworks/App.framework',
+          ],
+          exitCode: 1,
+          stderr: 'Apple Development: ambiguous (matches two certificates)',
+        ),
+        const FakeCommand(
+          command: <String>['codesign', '-dvv', out],
+          stderr:
+              'Executable=$out/Runner\n'
+              'Authority=$exactIdentity\n'
+              'Authority=Apple Worldwide Developer Relations Certification Authority\n',
+        ),
+        const FakeCommand(
+          command: <String>[
+            'codesign',
+            '--force',
+            '--preserve-metadata=identifier,flags,runtime',
+            '--sign',
+            exactIdentity,
+            '$out/Frameworks/App.framework',
+          ],
+        ),
+        const FakeCommand(
+          command: <String>[
+            'codesign',
+            '--force',
+            '--preserve-metadata=identifier,flags,runtime',
+            '--sign',
+            exactIdentity,
+            out,
+          ],
+        ),
+        const FakeCommand(command: <String>['codesign', '--verify', '--deep', '--strict', out]),
+      ]);
+
+      final AppleShellSwapResult res = await makeSwapper(fs, pm).swap(req);
+      expect(res.isOk, isTrue, reason: res.detail);
+      expect(res.appBundle?.path, out);
+      expect(res.appDill?.path, dill);
+      expect(pm, hasNoRemainingExpectations);
+    },
+  );
 }
 
 class _RecordingProcessManager extends Fake implements ProcessManager {

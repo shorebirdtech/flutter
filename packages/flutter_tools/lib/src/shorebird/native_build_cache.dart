@@ -265,9 +265,13 @@ class ShorebirdNativeBuildCache {
       return;
     }
     try {
-      _store.put(key, populate);
-    } on Object {
+      final NativeShellCachePutStatus status = _store.put(key, populate);
+      if (status != NativeShellCachePutStatus.stored) {
+        _logger.printTrace('Native build cache: failed to store entry $key ($status).');
+      }
+    } on Object catch (error) {
       // Cache population is best-effort and must never fail a build.
+      _logger.printTrace('Native build cache: failed to store entry $key ($error).');
     }
   }
 

@@ -333,7 +333,10 @@ class AppleNativeShellSwapper {
     final Map<String, String> defines = req.buildInfo.toBuildSystemEnvironment();
     final List<String> sortedKeys = defines.keys.toList()..sort();
     final platformName = req.target.isMacOS ? 'macos' : 'ios';
-    final String identity = (req.codesignIdentity ?? '').trim();
+    // Omit -dCodesignIdentity so flutter assemble uses its default ad-hoc
+    // signature on the staged App.framework; signAndVerify re-signs
+    // App.framework and the outer bundle after swap and disambiguates
+    // ambiguous identities against the cached shell.
     return <String>[
       _fs.path.join(req.flutterRoot, 'bin', 'flutter'),
       'assemble',
@@ -347,8 +350,6 @@ class AppleNativeShellSwapper {
       if ((req.configuration ?? '').isNotEmpty) '-dConfiguration=${req.configuration}',
       if (req.archs.isNotEmpty)
         '-d${req.target.isMacOS ? kDarwinArchs : kIosArchs}=${req.archs.join(' ')}',
-      if (!req.target.isMacOS && req.codesign && identity.isNotEmpty)
-        '-d$kCodesignIdentity=$identity',
       if ((req.shorebirdTraceFile ?? '').isNotEmpty)
         '--shorebird-trace-file=${req.shorebirdTraceFile}',
       '${req.buildInfo.mode.cliName}_${platformName}_bundle_flutter_assets',

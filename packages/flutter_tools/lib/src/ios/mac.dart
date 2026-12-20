@@ -511,9 +511,13 @@ Future<XcodeBuildResult> buildXcodeProject({
     ]),
     sdkRoot: buildSettings['SDKROOT'],
     configuration: configuration,
-    archs: activeArch != null && !hasWatchCompanion
-        ? <String>[activeArch.darwinArchName]
-        : const <String>[],
+    archs: resolveIosNativeCacheArchs(
+      activeArch: activeArch,
+      hasWatchCompanion: hasWatchCompanion,
+      environmentType: environmentType,
+      buildSettings: buildSettings,
+      artifacts: globals.artifacts!,
+    ),
     appBundleName: buildSettings['WRAPPER_NAME'],
     onTraceArgs: (Map<String, Object?> args) => nativeCacheArgs = args,
   );

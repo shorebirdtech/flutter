@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:process/process.dart';
 
+import '../artifacts.dart';
 import '../base/file_system.dart';
 import '../base/logger.dart';
 import '../base/platform.dart';
@@ -57,6 +58,53 @@ Directory? resolveIosNativeCacheOutputDir({
   }
   final String normalizedDir = targetBuildDir.replaceFirst('/$configuration-', '/');
   return fileSystem.directory(fileSystem.path.join(normalizedDir, wrapperName));
+}
+
+/// Resolves the target iOS architectures to pass as `-dIosArchs` to
+/// `flutter assemble` on a cache hit.
+///
+/// Prefers [activeArch] when targeting a single architecture without a watchOS
+/// companion, then concrete `ARCHS` from [buildSettings] filtered by
+/// `EXCLUDED_ARCHS`, and finally [defaultIOSArchsForEnvironment] so `flutter
+/// build ios` and `flutter build ipa` always supply `IosArchs`.
+List<String> resolveIosNativeCacheArchs({
+  required CpuArch? activeArch,
+  required bool hasWatchCompanion,
+  required EnvironmentType environmentType,
+  required Map<String, String> buildSettings,
+  required Artifacts artifacts,
+}) {
+  if (activeArch != null && !hasWatchCompanion) {
+    return <String>[activeArch.darwinArchName];
+  }
+  final String? rawExcluded = buildSettings['EXCLUDED_ARCHS']?.trim();
+  final Set<String> excluded = (rawExcluded == null || rawExcluded.isEmpty)
+      ? const <String>{}
+      : rawExcluded
+            .split(RegExp(r'\s+'))
+            .where((String a) => a.isNotEmpty && !a.startsWith(r'$'))
+            .toSet();
+  final String? rawArchs = buildSettings['ARCHS']?.trim();
+  if (rawArchs != null && rawArchs.isNotEmpty) {
+    final List<String> fromSettings =
+        rawArchs
+            .split(RegExp(r'\s+'))
+            .where((String a) => a.isNotEmpty && !a.startsWith(r'$') && !excluded.contains(a))
+            .toSet()
+            .toList()
+          ..sort();
+    if (fromSettings.isNotEmpty) {
+      return fromSettings;
+    }
+  }
+  final List<String> defaults =
+      defaultIOSArchsForEnvironment(environmentType, artifacts)
+          .map((CpuArch arch) => arch.darwinArchName)
+          .where((String a) => !excluded.contains(a))
+          .toSet()
+          .toList()
+        ..sort();
+  return defaults;
 }
 
 /// Returns the first non-empty trimmed value from [candidates], or null.

@@ -201,5 +201,369 @@ void main() {
       final Directory renamed = f.entry.renameSync(f.root.childDirectory('other_key').path);
       expect(verify(f, entry: renamed).failure, NativeShellManifestFailure.bindingMismatch);
     });
+
+    test('accepts safe internal relative symlinks (macOS frameworks) and catches tampering', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      const key = 'apple_macos_fw';
+      final Directory staging = cacheRoot.childDirectory('.tmp-$key-1')..createSync();
+      final Directory fw = staging.childDirectory(
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework',
+      );
+      fw.childFile('Versions/A/FlutterMacOS')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(utf8.encode('mach-o'));
+      fw.childFile('Versions/A/Resources/Info.plist')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('<plist/>');
+      fw.childLink('Versions/Current').createSync('A');
+      fw.childLink('FlutterMacOS').createSync('Versions/Current/FlutterMacOS');
+      fw.childLink('Resources').createSync('Versions/Current/Resources');
+
+      NativeShellManifest.generate(
+        entryDir: staging,
+        cacheRoot: cacheRoot,
+        machineSalt: salt,
+        key: key,
+      ).writeTo(staging);
+      final Directory entry = staging.renameSync(cacheRoot.childDirectory(key).path);
+
+      final NativeShellManifestVerification ok = NativeShellManifest.verify(
+        entryDir: entry,
+        cacheRoot: cacheRoot,
+        machineSalt: salt,
+      );
+      expect(ok.isValid, isTrue, reason: ok.detail);
+      expect(ok.manifest!.symlinks, <String, String>{
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS':
+            'Versions/Current/FlutterMacOS',
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/Resources':
+            'Versions/Current/Resources',
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/Versions/Current': 'A',
+      });
+
+      // Tampering with symlink target must fail with symlinkDetected.
+      final Link currentLink = entry.childLink(
+        'shell.app/Contents/Frameworks/FlutterMacOS.framework/Versions/Current',
+      );
+      currentLink.deleteSync();
+      currentLink.createSync('B');
+      expect(
+        NativeShellManifest.verify(
+          entryDir: entry,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+        ).failure,
+        NativeShellManifestFailure.symlinkDetected,
+      );
+
+      // Deleting a recorded symlink must fail with missingFile.
+      currentLink.deleteSync();
+      expect(
+        NativeShellManifest.verify(
+          entryDir: entry,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+        ).failure,
+        NativeShellManifestFailure.missingFile,
+      );
+    });
+
+    test('generate rejects absolute, escaping, and manifest-targeting symlinks', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      for (final badTarget in <String>['/etc/passwd', '../../escape', '../manifest.json']) {
+        final Directory staging = cacheRoot.childDirectory('.tmp-bad-${badTarget.hashCode}')
+          ..createSync();
+        staging.childDirectory('sub').createSync();
+        staging.childLink('sub/bad').createSync(badTarget);
+        expect(
+          () => NativeShellManifest.generate(
+            entryDir: staging,
+            cacheRoot: cacheRoot,
+            machineSalt: salt,
+            key: 'bad_key',
+          ),
+          throwsA(isA<FileSystemException>()),
+          reason: 'Should reject target: $badTarget',
+        );
+        staging.deleteSync(recursive: true);
+      }
+    });
+
+    test('rejects chained symlink escape in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      sandbox.childFile('outside').writeAsStringSync('secret');
+
+      // Missing target (dangling) and existing target must both fail generate.
+      for (final target in <String>['dirlink/../../outside_missing', 'dirlink/../../outside']) {
+        final Directory staging = cacheRoot.childDirectory('.tmp-chain-${target.hashCode}')
+          ..createSync();
+        staging.childDirectory('a/b').createSync(recursive: true);
+        staging.childLink('a/b/dirlink').createSync('..');
+        staging.childLink('a/b/escape').createSync(target);
+        expect(
+          () => NativeShellManifest.generate(
+            entryDir: staging,
+            cacheRoot: cacheRoot,
+            machineSalt: salt,
+            key: 'chain_escape',
+          ),
+          throwsA(isA<FileSystemException>()),
+          reason: 'generate should reject chained escape: $target',
+        );
+        staging.deleteSync(recursive: true);
+      }
+
+      // Crafted manifest with chained escape must fail verify with symlinkDetected.
+      final _Fixture f = buildFixture();
+      f.entry.childDirectory('a/b').createSync(recursive: true);
+      f.entry.childLink('a/b/dirlink').createSync('..');
+      f.entry.childLink('a/b/escape').createSync('dirlink/../../outside');
+      final File manifestFile = f.entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{
+        'a/b/dirlink': '..',
+        'a/b/escape': 'dirlink/../../outside',
+      };
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+      expect(verify(f).failure, NativeShellManifestFailure.symlinkDetected);
+    });
+
+    test('rejects chained symlink to manifest.json in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      final Directory staging = cacheRoot.childDirectory('.tmp-chain-manifest')..createSync();
+      staging.childDirectory('a/b').createSync(recursive: true);
+      staging.childLink('a/b/dirlink').createSync('..');
+      staging.childLink('a/b/to_manifest').createSync('dirlink/../manifest.json');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: staging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'chain_manifest',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final _Fixture f = buildFixture();
+      f.entry.childDirectory('a/b').createSync(recursive: true);
+      f.entry.childLink('a/b/dirlink').createSync('..');
+      f.entry.childLink('a/b/to_manifest').createSync('dirlink/../manifest.json');
+      final File manifestFile = f.entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{
+        'a/b/dirlink': '..',
+        'a/b/to_manifest': 'dirlink/../manifest.json',
+      };
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+      expect(verify(f).failure, NativeShellManifestFailure.symlinkDetected);
+    });
+
+    test('rejects symlink cycles in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      final Directory staging = cacheRoot.childDirectory('.tmp-cycle')..createSync();
+      staging.childDirectory('sub').createSync();
+      staging.childLink('sub/a').createSync('b');
+      staging.childLink('sub/b').createSync('a');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: staging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'cycle_key',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final _Fixture f = buildFixture();
+      f.entry.childDirectory('sub').createSync();
+      f.entry.childLink('sub/a').createSync('b');
+      f.entry.childLink('sub/b').createSync('a');
+      final File manifestFile = f.entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{'sub/a': 'b', 'sub/b': 'a'};
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+      expect(verify(f).failure, NativeShellManifestFailure.symlinkDetected);
+    });
+
+    test('rejects root-level symlinks and cross-subdir escapes in generate and verify', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+
+      final Directory rootStaging = cacheRoot.childDirectory('.tmp-root-link')..createSync();
+      rootStaging.childDirectory('sub').createSync();
+      rootStaging.childFile('sub/file.bin').writeAsBytesSync(<int>[1]);
+      rootStaging.childLink('root_link').createSync('sub/file.bin');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: rootStaging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'root_link_key',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final _Fixture f1 = buildFixture();
+      f1.entry.childLink('root_link').createSync('nested/sub/lib.so');
+      final File m1 = f1.entry.childFile(kNativeShellManifestFileName);
+      final d1 = jsonDecode(m1.readAsStringSync()) as Map<String, Object?>;
+      d1['symlinks'] = <String, String>{'root_link': 'nested/sub/lib.so'};
+      m1.writeAsStringSync(jsonEncode(d1), flush: true);
+      expect(verify(f1).failure, NativeShellManifestFailure.symlinkDetected);
+
+      for (final createVictim in <bool>[false, true]) {
+        final Directory staging = cacheRoot.childDirectory('.tmp-cross-$createVictim')
+          ..createSync();
+        staging.childDirectory('shell.app').createSync();
+        if (createVictim) {
+          staging.childDirectory('victim').createSync();
+        }
+        staging.childLink('shell.app/Frameworks').createSync('../victim');
+        expect(
+          () => NativeShellManifest.generate(
+            entryDir: staging,
+            cacheRoot: cacheRoot,
+            machineSalt: salt,
+            key: 'cross_subdir',
+          ),
+          throwsA(isA<FileSystemException>()),
+          reason: 'Should reject shell.app/Frameworks -> ../victim (victim exists: $createVictim)',
+        );
+        staging.deleteSync(recursive: true);
+      }
+
+      final _Fixture f2 = buildFixture();
+      f2.entry.childDirectory('shell.app').createSync();
+      f2.entry.childDirectory('victim').createSync();
+      f2.entry.childLink('shell.app/Frameworks').createSync('../victim');
+      final File m2 = f2.entry.childFile(kNativeShellManifestFileName);
+      final d2 = jsonDecode(m2.readAsStringSync()) as Map<String, Object?>;
+      d2['symlinks'] = <String, String>{'shell.app/Frameworks': '../victim'};
+      m2.writeAsStringSync(jsonEncode(d2), flush: true);
+      expect(verify(f2).failure, NativeShellManifestFailure.symlinkDetected);
+    });
+
+    test('rejects case-variant symlink chain escapes, manifest targets, and colliding keys', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+
+      final Directory chainStaging = cacheRoot.childDirectory('.tmp-case-chain')..createSync();
+      chainStaging.childDirectory('a/b').createSync(recursive: true);
+      chainStaging.childLink('a/b/dirlink').createSync('..');
+      chainStaging.childLink('a/b/escape').createSync('DIRLINK/../../outside_missing');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: chainStaging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'case_chain',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final Directory manifestStaging = cacheRoot.childDirectory('.tmp-case-manifest')
+        ..createSync();
+      manifestStaging.childDirectory('sub').createSync();
+      manifestStaging.childLink('sub/bad').createSync('../MANIFEST.JSON');
+      expect(
+        () => NativeShellManifest.generate(
+          entryDir: manifestStaging,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+          key: 'case_manifest',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      final _Fixture f1 = buildFixture();
+      final File m1 = f1.entry.childFile(kNativeShellManifestFileName);
+      final d1 = jsonDecode(m1.readAsStringSync()) as Map<String, Object?>;
+      d1['symlinks'] = <String, String>{
+        'a/b/dirlink': '..',
+        'a/b/escape': 'DIRLINK/../../outside_missing',
+      };
+      m1.writeAsStringSync(jsonEncode(d1), flush: true);
+      expect(verify(f1).failure, NativeShellManifestFailure.symlinkDetected);
+
+      final _Fixture f2 = buildFixture();
+      final File m2 = f2.entry.childFile(kNativeShellManifestFileName);
+      final d2 = jsonDecode(m2.readAsStringSync()) as Map<String, Object?>;
+      d2['symlinks'] = <String, String>{'sub/Link': 'target_a', 'sub/link': 'target_b'};
+      m2.writeAsStringSync(jsonEncode(d2), flush: true);
+      expect(verify(f2).failure, NativeShellManifestFailure.invalidPath);
+    });
+
+    test('bindingMac authenticates manifest symlinks', () {
+      final Directory sandbox = tempDir();
+      final Directory cacheRoot = sandbox.childDirectory('cache')..createSync(recursive: true);
+      final String salt = NativeShellManifest.loadOrCreateMachineSalt(
+        sandbox.childFile(kNativeCacheMachineSaltFileName),
+      );
+      const key = 'symlink_mac_key';
+      final Directory staging = cacheRoot.childDirectory('.tmp-$key-1')..createSync();
+      final Directory sub = staging.childDirectory('shell.app/sub')..createSync(recursive: true);
+      sub.childFile('target_a').writeAsStringSync('a');
+      sub.childFile('target_b').writeAsStringSync('b');
+      sub.childLink('link').createSync('target_a');
+
+      NativeShellManifest.generate(
+        entryDir: staging,
+        cacheRoot: cacheRoot,
+        machineSalt: salt,
+        key: key,
+      ).writeTo(staging);
+      final Directory entry = staging.renameSync(cacheRoot.childDirectory(key).path);
+      expect(
+        NativeShellManifest.verify(
+          entryDir: entry,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+        ).isValid,
+        isTrue,
+      );
+
+      final Link onDisk = entry.childLink('shell.app/sub/link');
+      onDisk.deleteSync();
+      onDisk.createSync('target_b');
+      final File manifestFile = entry.childFile(kNativeShellManifestFileName);
+      final decoded = jsonDecode(manifestFile.readAsStringSync()) as Map<String, Object?>;
+      decoded['symlinks'] = <String, String>{'shell.app/sub/link': 'target_b'};
+      manifestFile.writeAsStringSync(jsonEncode(decoded), flush: true);
+
+      expect(
+        NativeShellManifest.verify(
+          entryDir: entry,
+          cacheRoot: cacheRoot,
+          machineSalt: salt,
+        ).failure,
+        NativeShellManifestFailure.bindingMismatch,
+      );
+    });
   });
 }
