@@ -210,6 +210,76 @@ void main() {
     },
   );
 
+  testWithoutContext(
+    'resolveIosNativeCacheArchs defaults physical release to arm64 and respects ARCHS',
+    () {
+      final artifacts = Artifacts.test();
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: null,
+          hasWatchCompanion: false,
+          environmentType: EnvironmentType.physical,
+          buildSettings: const <String, String>{'ARCHS': r'$(ARCHS_STANDARD)'},
+          artifacts: artifacts,
+        ),
+        <String>['arm64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: null,
+          hasWatchCompanion: false,
+          environmentType: EnvironmentType.physical,
+          buildSettings: const <String, String>{'ARCHS': r'${ARCHS_STANDARD}'},
+          artifacts: artifacts,
+        ),
+        <String>['arm64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: null,
+          hasWatchCompanion: false,
+          environmentType: EnvironmentType.simulator,
+          buildSettings: const <String, String>{},
+          artifacts: artifacts,
+        ),
+        <String>['arm64', 'x86_64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: null,
+          hasWatchCompanion: false,
+          environmentType: EnvironmentType.simulator,
+          buildSettings: const <String, String>{
+            'ARCHS': 'arm64 x86_64',
+            'EXCLUDED_ARCHS': 'x86_64',
+          },
+          artifacts: artifacts,
+        ),
+        <String>['arm64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: CpuArch.arm64,
+          hasWatchCompanion: false,
+          environmentType: EnvironmentType.simulator,
+          buildSettings: const <String, String>{},
+          artifacts: artifacts,
+        ),
+        <String>['arm64'],
+      );
+      expect(
+        resolveIosNativeCacheArchs(
+          activeArch: CpuArch.arm64,
+          hasWatchCompanion: true,
+          environmentType: EnvironmentType.simulator,
+          buildSettings: const <String, String>{},
+          artifacts: artifacts,
+        ),
+        <String>['arm64', 'x86_64'],
+      );
+    },
+  );
+
   testWithoutContext('resolveIosNativeCacheOutputDir matches upstream watch-companion paths', () {
     const FileSystem fs = LocalFileSystem();
     final settings = <String, String>{
@@ -584,6 +654,7 @@ void main() {
           codesign: false,
           sdkRoot: '/SDKs/iPhoneOS18.0.sdk',
           configuration: 'Release',
+          archs: const <String>['arm64', 'x86_64'],
           appBundleName: 'Runner.app',
           flutterRootOverride: Cache.flutterRoot,
         )!;
@@ -600,6 +671,10 @@ void main() {
         );
         expect(hitResult.success, isTrue);
         expect(pm.ranXcodebuild, isFalse);
+        expect(
+          pm.recorded.any((List<String> cmd) => cmd.contains('-dIosArchs=arm64 x86_64')),
+          isTrue,
+        );
         expect(hitResult.output, expectedSimOut.path);
         expect(
           expectedSimOut.childFile('Frameworks/App.framework/App').readAsStringSync(),

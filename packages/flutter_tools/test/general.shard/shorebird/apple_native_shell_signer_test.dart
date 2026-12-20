@@ -205,6 +205,105 @@ void main() {
     expect(pmVerify, hasNoRemainingExpectations);
   });
 
+  testWithoutContext('disambiguates ambiguous signing identity via cached shell authority', () {
+    final fs = MemoryFileSystem.test();
+    const macFw = '/app/Runner.app/Contents/Frameworks/App.framework';
+    writeFile(fs, '$macFw/App', 'bin');
+
+    const exactIdentity = 'Apple Development: Jane Doe (ABCDE12345)';
+    final pm = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(command: _entCmd),
+      FakeCommand(
+        command: _signCmd('Apple Development', macFw),
+        exitCode: 1,
+        stderr: 'Apple Development: ambiguous (matches two certificates)',
+      ),
+      const FakeCommand(
+        command: <String>['codesign', '-dvv', '/app/Runner.app'],
+        stderr:
+            'Executable=/app/Runner.app/Contents/MacOS/Runner\n'
+            'Authority=$exactIdentity\n'
+            'Authority=Apple Worldwide Developer Relations Certification Authority\n',
+      ),
+      FakeCommand(command: _signCmd(exactIdentity, macFw)),
+      FakeCommand(command: _signCmd(exactIdentity, '/app/Runner.app')),
+      const FakeCommand(
+        command: <String>['codesign', '--verify', '--deep', '--strict', '/app/Runner.app'],
+      ),
+    ]);
+    final AppleShellSignResult result = signer(fs, pm).signAndVerify(
+      appBundle: fs.directory('/app/Runner.app'),
+      codesign: true,
+      identity: 'Apple Development',
+    );
+    expect(result.isOk, isTrue, reason: result.detail);
+    expect(pm, hasNoRemainingExpectations);
+  });
+
+  testWithoutContext('rejects dash-prefixed and mismatched authorities on disambiguation', () {
+    final fs = MemoryFileSystem.test();
+    const macFw = '/app/Runner.app/Contents/Frameworks/App.framework';
+    writeFile(fs, '$macFw/App', 'bin');
+
+    for (final badAuthority in const <String>[
+      '-',
+      '--options=runtime',
+      'Developer ID Application: Other (ZZZZZ99999)',
+    ]) {
+      final pm = FakeProcessManager.list(<FakeCommand>[
+        const FakeCommand(command: _entCmd),
+        FakeCommand(
+          command: _signCmd('Apple Development', macFw),
+          exitCode: 1,
+          stderr: 'Apple Development: ambiguous (matches two certificates)',
+        ),
+        FakeCommand(
+          command: const <String>['codesign', '-dvv', '/app/Runner.app'],
+          stderr: 'Authority=$badAuthority\n',
+        ),
+      ]);
+      final AppleShellSignResult result = signer(fs, pm).signAndVerify(
+        appBundle: fs.directory('/app/Runner.app'),
+        codesign: true,
+        identity: 'Apple Development',
+      );
+      expect(result.failure, AppleShellSignFailure.signFrameworkFailed);
+      expect(pm, hasNoRemainingExpectations);
+    }
+  });
+
+  testWithoutContext('accepts legacy Xcode identity alias during disambiguation', () {
+    final fs = MemoryFileSystem.test();
+    const macFw = '/app/Runner.app/Contents/Frameworks/App.framework';
+    writeFile(fs, '$macFw/App', 'bin');
+
+    const exactIdentity = 'Apple Development: Jane Doe (ABCDE12345)';
+    final pm = FakeProcessManager.list(<FakeCommand>[
+      const FakeCommand(command: _entCmd),
+      FakeCommand(
+        command: _signCmd('iPhone Developer', macFw),
+        exitCode: 1,
+        stderr: 'iPhone Developer: ambiguous (matches two certificates)',
+      ),
+      const FakeCommand(
+        command: <String>['codesign', '-dvv', '/app/Runner.app'],
+        stderr: 'Authority=$exactIdentity\n',
+      ),
+      FakeCommand(command: _signCmd(exactIdentity, macFw)),
+      FakeCommand(command: _signCmd(exactIdentity, '/app/Runner.app')),
+      const FakeCommand(
+        command: <String>['codesign', '--verify', '--deep', '--strict', '/app/Runner.app'],
+      ),
+    ]);
+    final AppleShellSignResult result = signer(fs, pm).signAndVerify(
+      appBundle: fs.directory('/app/Runner.app'),
+      codesign: true,
+      identity: 'iPhone Developer',
+    );
+    expect(result.isOk, isTrue, reason: result.detail);
+    expect(pm, hasNoRemainingExpectations);
+  });
+
   testWithoutContext('fails closed instead of running cp when destination delete fails', () {
     final fs = MemoryFileSystem.test(
       opHandle: (String context, FileSystemOp op) {
