@@ -399,6 +399,9 @@ void main(List<String> args) {
             .toList();
         expect(leftoverTmps, isEmpty);
       },
+      // Spawns `dart compile kernel` plus concurrent child processes, which
+      // routinely exceeds general.shard's 2s per-test timeout under CI load.
+      timeout: const Timeout(Duration(seconds: 60)),
     );
   });
 }
