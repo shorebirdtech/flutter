@@ -13,8 +13,6 @@ import 'package:flutter_tools/src/shorebird/native_shell_cache_store.dart';
 import 'package:flutter_tools/src/shorebird/native_shell_manifest.dart';
 import 'package:test/test.dart';
 
-import '../../src/common.dart' show getFlutterRoot;
-
 void main() {
   const FileSystem fs = LocalFileSystem();
   const Platform hostPlatform = LocalPlatform();
@@ -310,34 +308,52 @@ void main(List<String> args) {
 }
 ''');
 
-        final File cwdPackageConfig = fs.currentDirectory
-            .childDirectory('.dart_tool')
-            .childFile('package_config.json');
-        final String packageConfig = cwdPackageConfig.existsSync()
-            ? cwdPackageConfig.path
-            : fs.path.join(
-                getFlutterRoot(),
-                'packages',
-                'flutter_tools',
-                '.dart_tool',
-                'package_config.json',
-              );
-        final String flutterRoot = fs.path.normalize(
-          fs.path.join(fs.path.dirname(packageConfig), '..', '..', '..'),
+        final String? envFlutterRoot = io.Platform.environment['FLUTTER_ROOT'];
+        final packageConfigCandidates = <String>[
+          fs.path.join(fs.currentDirectory.path, '.dart_tool', 'package_config.json'),
+          fs.path.join(fs.currentDirectory.path, '..', '..', '.dart_tool', 'package_config.json'),
+          if (envFlutterRoot != null && envFlutterRoot.isNotEmpty) ...<String>[
+            fs.path.join(envFlutterRoot, '.dart_tool', 'package_config.json'),
+            fs.path.join(
+              envFlutterRoot,
+              'packages',
+              'flutter_tools',
+              '.dart_tool',
+              'package_config.json',
+            ),
+          ],
+        ];
+        final String packageConfig = packageConfigCandidates.firstWhere(
+          (String candidate) => fs.file(candidate).existsSync(),
+          orElse: () => packageConfigCandidates.first,
         );
-        final File cachedDart = fs.file(
+        final dartBinName = hostPlatform.isWindows ? 'dart.exe' : 'dart';
+        final dartCandidates = <String>[
+          if (envFlutterRoot != null && envFlutterRoot.isNotEmpty)
+            fs.path.join(envFlutterRoot, 'bin', 'cache', 'dart-sdk', 'bin', dartBinName),
           fs.path.join(
-            flutterRoot,
+            fs.path.dirname(fs.path.dirname(packageConfig)),
             'bin',
             'cache',
             'dart-sdk',
             'bin',
-            hostPlatform.isWindows ? 'dart.exe' : 'dart',
+            dartBinName,
           ),
+          fs.path.join(
+            fs.currentDirectory.path,
+            '..',
+            '..',
+            'bin',
+            'cache',
+            'dart-sdk',
+            'bin',
+            dartBinName,
+          ),
+        ];
+        final String dartExecutable = dartCandidates.firstWhere(
+          (String candidate) => fs.file(candidate).existsSync(),
+          orElse: () => io.Platform.resolvedExecutable,
         );
-        final String dartExecutable = cachedDart.existsSync()
-            ? cachedDart.path
-            : io.Platform.resolvedExecutable;
         final File workerDill = scriptDir.childFile('worker.dill');
         final io.ProcessResult compile = await io.Process.run(dartExecutable, <String>[
           'compile',
@@ -346,7 +362,7 @@ void main(List<String> args) {
           '-o',
           workerDill.path,
           worker.path,
-        ]);
+        ], workingDirectory: scriptDir.path);
         expect(compile.exitCode, 0, reason: 'compile failed: ${compile.stderr}\n${compile.stdout}');
 
         // 1. Hold lock in a child process: recoverOrphans skips active .tmp-* and lookup waits.
@@ -357,7 +373,7 @@ void main(List<String> args) {
           'hold',
           'locked-key',
           readyFile.path,
-        ]);
+        ], workingDirectory: scriptDir.path);
         final Future<String> holderErr = holder.stderr.transform(utf8.decoder).join();
         final DateTime deadline = DateTime.now().add(const Duration(seconds: 30));
         while (!readyFile.existsSync() && DateTime.now().isBefore(deadline)) {
@@ -385,7 +401,7 @@ void main(List<String> args) {
             'race',
             'shared-key',
             '$i',
-          ]),
+          ], workingDirectory: scriptDir.path),
         );
         final List<io.ProcessResult> results = await Future.wait(runs);
         for (final result in results) {
