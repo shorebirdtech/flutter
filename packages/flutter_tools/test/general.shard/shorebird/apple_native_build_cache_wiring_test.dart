@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:io' show ProcessResult, systemEncoding;
 
+import 'package:file/chroot.dart';
 import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:flutter_tools/src/artifacts.dart';
@@ -538,11 +539,14 @@ void main() {
   });
 
   group('buildXcodeProject wiring', () {
-    const FileSystem fs = LocalFileSystem();
+    // A chroot keeps its own cwd over real files (the cache store needs real
+    // file locks): setting LocalFileSystem's cwd would change the whole test
+    // process's, which other suites' subprocesses inherit.
+    late Directory chrootDir;
+    late FileSystem fs;
     late Directory tempDir;
     late Directory projectDir;
     late Directory homeDir;
-    late Directory savedCwd;
     String? savedFlutterRoot;
 
     setUpAll(() {
@@ -550,7 +554,10 @@ void main() {
     });
 
     setUp(() {
-      savedCwd = fs.currentDirectory;
+      chrootDir = const LocalFileSystem().systemTempDirectory.createTempSync(
+        'native_cache_wiring_',
+      );
+      fs = ChrootFileSystem(const LocalFileSystem(), chrootDir.path);
       savedFlutterRoot = Cache.flutterRoot;
       tempDir = fs.systemTempDirectory.createTempSync('mac_cache_wiring_test_');
       homeDir = tempDir.childDirectory('home')..createSync();
@@ -570,11 +577,8 @@ void main() {
     });
 
     tearDown(() {
-      fs.currentDirectory = savedCwd;
       Cache.flutterRoot = savedFlutterRoot;
-      if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
-      }
+      chrootDir.deleteSync(recursive: true);
     });
 
     Platform macPlatform() => FakePlatform(
