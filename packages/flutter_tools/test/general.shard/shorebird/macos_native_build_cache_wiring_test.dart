@@ -209,6 +209,7 @@ void main() {
       chrootDir = const LocalFileSystem().systemTempDirectory.createTempSync(
         'native_cache_wiring_',
       );
+      addTearDown(() => chrootDir.deleteSync(recursive: true));
       fs = ChrootFileSystem(const LocalFileSystem(), chrootDir.path);
       savedFlutterRoot = Cache.flutterRoot;
       tempDir = fs.systemTempDirectory.createTempSync('macos_cache_wiring_test_');
@@ -233,7 +234,6 @@ void main() {
 
     tearDown(() {
       Cache.flutterRoot = savedFlutterRoot;
-      chrootDir.deleteSync(recursive: true);
     });
 
     Map<Type, Generator> overrides({_StubXcodeInterpreter? xcode, _MutableFeatureFlags? flags}) =>
