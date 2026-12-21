@@ -33,8 +33,9 @@ jobs:
   #   release candidate gets the full Mac set before it ships (the iOS
   #   engine build runs on them by the engine filter, as release PRs change
   #   DEPS);
-  # - iOS tests run when a changed file can reach an iOS build (not when
-  #   every change is Android, Linux, Windows, web, Fuchsia or test-only);
+  # - iOS tests run on PRs whose changed files can reach an iOS build (not
+  #   when every change is Android, Linux, Windows, web, Fuchsia or
+  #   test-only); pushes to shorebird/dev skip them, as the PR ran them;
   # - the macOS Android smoke test runs when bin/internal/engine.version
   #   changes (new darwin host artifacts, the Mac-only thing it covers) or
   #   the tool code that picks host artifacts by host OS does;
@@ -150,7 +151,11 @@ jobs:
             ios_tests=true
             mac_android=true
           else
-            if [[ -n "$test_files" ]] && grep -qvE "$not_ios_re" <<< "$test_files"; then
+            if [[ "$EVENT" != pull_request ]]; then
+              # Its PR ran them already; the xlarge runner is billed even
+              # on this public repo, and release PRs run every Mac job.
+              echo "A push to shorebird/dev; its PR ran the iOS tests."
+            elif [[ -n "$test_files" ]] && grep -qvE "$not_ios_re" <<< "$test_files"; then
               ios_tests=true
             else
               echo "No change an iOS build reads; skipping the iOS tests."
