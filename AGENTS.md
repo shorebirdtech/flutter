@@ -126,7 +126,7 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
 
   | Job | Runner | Runs when |
   | --- | --- | --- |
-  | iOS tests (`shorebird_tests/test/ios_test.dart`) | GitHub `macos-latest-xlarge` | on PRs only (pushes to `shorebird/dev` skip them), a change to the tests' inputs (`packages/`, `bin/`, the root `pubspec`, `shorebird_ci.yml`) that an iOS build can read: not only other platforms' tool code or templates, the Gradle plugin, `flutter_tools/test/` or `android_test.dart` |
+  | iOS tests (`shorebird_tests/test/ios_test.dart`) | GitHub `macos-latest-xlarge` | skipped on a push to `shorebird/dev` that is one PR's merge (its PR ran them); otherwise, a change to the tests' inputs (`packages/`, `bin/`, the root `pubspec`, `shorebird_ci.yml`) that an iOS build can read: not only other platforms' tool code or templates, the Gradle plugin, `flutter_tools/test/` or `android_test.dart` |
   | iOS engine build | Namespace Mac | on PRs, an engine change outside `shell/platform/{android,linux,windows,fuchsia}`; on pushes, its own `paths:` (most are reuse hits) |
   | Android smoke test on a macOS host | GitHub `macos-latest` | `bin/internal/engine.version` changes (new darwin host artifacts), or the tool's host-artifact code does (`artifacts.dart`, `cache.dart`, `flutter_cache.dart`) |
   | flutter_tools `general.shard`, macOS leg | GitHub `macos-latest` | release PRs only: nearly all fake the host platform, so the Linux leg covers them; the few that need a real Mac (finding Xcode's clang for native assets) test upstream code we rarely change |

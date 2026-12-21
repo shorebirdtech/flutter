@@ -35,7 +35,9 @@ jobs:
   #   DEPS);
   # - iOS tests run on PRs whose changed files can reach an iOS build (not
   #   when every change is Android, Linux, Windows, web, Fuchsia or
-  #   test-only); pushes to shorebird/dev skip them, as the PR ran them;
+  #   test-only); a push to shorebird/dev that is one PR's merge skips them, as
+  #   the PR ran them (a direct push, or one whose file list is unknown,
+  #   runs them);
   # - the macOS Android smoke test runs when bin/internal/engine.version
   #   changes (new darwin host artifacts, the Mac-only thing it covers) or
   #   the tool code that picks host artifacts by host OS does;
@@ -113,6 +115,16 @@ jobs:
               ;;
           esac
 
+          # from_pr: this push is one commit that a PR merged, so the PR
+          # already ran the iOS tests. A push made straight to the branch
+          # (an engine pin, a DEPS bump) or of several commits isn't.
+          from_pr=false
+          if [[ "$EVENT" == push && "$all" == false ]] &&
+            [[ $(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq .total_commits) == 1 ]] &&
+            [[ $(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at)] | length') -gt 0 ]]; then
+            from_pr=true
+          fi
+
           # Filtered into variables rather than piped into grep -q: under
           # pipefail, grep -q exiting early fails the pipeline with SIGPIPE.
           test_files=$(grep -E "$tests_re" <<< "$files" || true)
@@ -151,10 +163,10 @@ jobs:
             ios_tests=true
             mac_android=true
           else
-            if [[ "$EVENT" != pull_request ]]; then
+            if [[ "$EVENT" == push && "$from_pr" == true ]]; then
               # Its PR ran them already; the xlarge runner is billed even
               # on this public repo, and release PRs run every Mac job.
-              echo "A push to shorebird/dev; its PR ran the iOS tests."
+              echo "A push of one PR's merge; its PR ran the iOS tests."
             elif [[ -n "$test_files" ]] && grep -qvE "$not_ios_re" <<< "$test_files"; then
               ios_tests=true
             else
