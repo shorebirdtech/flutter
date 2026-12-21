@@ -4,7 +4,6 @@
 
 import 'dart:convert';
 import 'dart:io' as io;
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
@@ -309,19 +308,26 @@ void main(List<String> args) {
 }
 ''');
 
-        final Uri? isolatePackageConfig = Isolate.packageConfigSync;
+        final String? envFlutterRoot = io.Platform.environment['FLUTTER_ROOT'];
         final packageConfigCandidates = <String>[
-          if (isolatePackageConfig != null && isolatePackageConfig.isScheme('file'))
-            isolatePackageConfig.toFilePath(),
           fs.path.join(fs.currentDirectory.path, '.dart_tool', 'package_config.json'),
           fs.path.join(fs.currentDirectory.path, '..', '..', '.dart_tool', 'package_config.json'),
+          if (envFlutterRoot != null && envFlutterRoot.isNotEmpty) ...<String>[
+            fs.path.join(envFlutterRoot, '.dart_tool', 'package_config.json'),
+            fs.path.join(
+              envFlutterRoot,
+              'packages',
+              'flutter_tools',
+              '.dart_tool',
+              'package_config.json',
+            ),
+          ],
         ];
         final String packageConfig = packageConfigCandidates.firstWhere(
           (String candidate) => fs.file(candidate).existsSync(),
           orElse: () => packageConfigCandidates.first,
         );
         final dartBinName = hostPlatform.isWindows ? 'dart.exe' : 'dart';
-        final String? envFlutterRoot = io.Platform.environment['FLUTTER_ROOT'];
         final dartCandidates = <String>[
           if (envFlutterRoot != null && envFlutterRoot.isNotEmpty)
             fs.path.join(envFlutterRoot, 'bin', 'cache', 'dart-sdk', 'bin', dartBinName),
