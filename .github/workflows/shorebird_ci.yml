@@ -35,7 +35,7 @@ jobs:
   #   DEPS);
   # - iOS tests (the xlarge runner, billed) gate releases, not landings:
   #   they run on release PRs, on PRs labeled ios-tests (the author's call,
-  #   for a change an iOS build reads; label it, then rerun the workflow)
+  #   for a change an iOS build reads; label it, then "Re-run all jobs")
   #   and on PRs too big to list (an upstream merge). Never on push;
   # - the macOS Android smoke test runs when bin/internal/engine.version
   #   changes (new darwin host artifacts, the Mac-only thing it covers) or
@@ -71,6 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          EVENT_LABELS: ${{ join(github.event.pull_request.labels.*.name, '\n') }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
@@ -144,14 +145,15 @@ jobs:
           else
             echo "No changes under packages/ or bin/; skipping the tests."
           fi
-          # The PR's labels as they are now, not as the event saw them, so a
-          # rerun after adding ios-tests picks it up.
+          # The PR's labels as they are now, not as the event saw them, so
+          # "Re-run all jobs" after adding ios-tests picks it up; if the API
+          # call fails, the event's labels.
           labels=
           if [[ "$EVENT" == pull_request ]]; then
-            labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+            labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name') ||
+              labels=$(printf '%b' "$EVENT_LABELS")
           fi
-          if [[ "$mac" == true ]] ||
-            { [[ "$EVENT" == pull_request ]] && [[ "$all" == true ]]; } ||
+          if [[ "$mac" == true || ( "$EVENT" == pull_request && "$all" == true ) ]] ||
             grep -qx ios-tests <<< "$labels"; then
             ios_tests=true
           else
