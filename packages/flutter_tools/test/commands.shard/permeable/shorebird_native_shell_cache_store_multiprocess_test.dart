@@ -102,14 +102,22 @@ void main(List<String> args) {
         // Found from FLUTTER_ROOT, never the process cwd, and every subprocess
         // runs in scriptDir: test suites can share a process, and one that
         // changes the cwd to a temp dir it later deletes breaks the others.
+        // The repo is a pub workspace: `pub get` at its root writes the
+        // config there (as CI does); a `pub get` in flutter_tools alone writes
+        // its own.
         final String flutterRoot = getFlutterRoot();
-        final String packageConfig = fs.path.join(
-          flutterRoot,
-          'packages',
-          'flutter_tools',
-          '.dart_tool',
-          'package_config.json',
+        final File workspaceConfig = fs.file(
+          fs.path.join(flutterRoot, '.dart_tool', 'package_config.json'),
         );
+        final String packageConfig = workspaceConfig.existsSync()
+            ? workspaceConfig.path
+            : fs.path.join(
+                flutterRoot,
+                'packages',
+                'flutter_tools',
+                '.dart_tool',
+                'package_config.json',
+              );
         final File cachedDart = fs.file(
           fs.path.join(
             flutterRoot,
