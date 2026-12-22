@@ -81,7 +81,7 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
   prebuilts. A Dart roll changes `DEPS` only; the pinned engine still has the
   old Dart until the next release bumps it. A framework PR that passes a new
   `gen_snapshot` flag fails the Shorebird iOS tests ("Unrecognized flags")
-  until then.
+  until then: label such a PR `ios-tests` so it finds out before landing.
 - A Dart roll that changes the Shorebird link-table format also breaks the
   hand-built fixture in `shell/common/shorebird/patch_cache_unittests.cc`; fix
   it in the roll PR. If a bot roll PR breaks the engine build because a
@@ -120,13 +120,14 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
   `engine.version` and compile no engine sources.
 - Mac jobs run only where a Mac is what's tested. Release PRs (head branch
   `release/*`) run every Mac test job; the iOS engine build runs on them by
-  the engine filter, as they change `DEPS`. Otherwise, per PR (and per push
-  to `shorebird/dev`, by the files it changed; a renamed file counts by both
+  the engine filter, as they change `DEPS`. The iOS tests otherwise run
+  only on PRs labeled `ios-tests`; the other Mac jobs, per PR (and per push
+  to `shorebird/dev`), by the files it changed (a renamed file counts by both
   paths):
 
   | Job | Runner | Runs when |
   | --- | --- | --- |
-  | iOS tests (`shorebird_tests/test/ios_test.dart`) | GitHub `macos-latest-xlarge` | a change to the tests' inputs (`packages/`, `bin/`, the root `pubspec`, `shorebird_ci.yml`) that an iOS build can read: not only other platforms' tool code or templates, the Gradle plugin, `flutter_tools/test/` or `android_test.dart` |
+  | iOS tests (`shorebird_tests/test/ios_test.dart`) | GitHub `macos-latest-xlarge` | release PRs; PRs labeled `ios-tests` (add it when your change is something an iOS build reads: `packages/`, `bin/`, the root `pubspec`; then "Re-run all jobs" on its run, as the other rerun buttons keep the old skip); PRs too big to list. Never on push to `shorebird/dev` |
   | iOS engine build | Namespace Mac | on PRs, an engine change outside `shell/platform/{android,linux,windows,fuchsia}`; on pushes, its own `paths:` (most are reuse hits) |
   | Android smoke test on a macOS host | GitHub `macos-latest` | `bin/internal/engine.version` changes (new darwin host artifacts), or the tool's host-artifact code does (`artifacts.dart`, `cache.dart`, `flutter_cache.dart`) |
   | flutter_tools `general.shard`, macOS leg | GitHub `macos-latest` | release PRs only: nearly all fake the host platform, so the Linux leg covers them; the few that need a real Mac (finding Xcode's clang for native assets) test upstream code we rarely change |

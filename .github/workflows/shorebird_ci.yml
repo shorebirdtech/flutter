@@ -33,8 +33,10 @@ jobs:
   #   release candidate gets the full Mac set before it ships (the iOS
   #   engine build runs on them by the engine filter, as release PRs change
   #   DEPS);
-  # - iOS tests run when a changed file can reach an iOS build (not when
-  #   every change is Android, Linux, Windows, web, Fuchsia or test-only);
+  # - iOS tests (the xlarge runner, billed) gate releases, not landings:
+  #   they run on release PRs, on PRs labeled ios-tests (the author's call,
+  #   for a change an iOS build reads; label it, then "Re-run all jobs")
+  #   and on PRs too big to list (an upstream merge). Never on push;
   # - the macOS Android smoke test runs when bin/internal/engine.version
   #   changes (new darwin host artifacts, the Mac-only thing it covers) or
   #   the tool code that picks host artifacts by host OS does;
@@ -69,6 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          EVENT_LABELS: ${{ join(github.event.pull_request.labels.*.name, '\n') }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
@@ -77,10 +80,6 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           tests_re='^(packages/|bin/|pubspec\.(yaml|lock)$|\.github/workflows/shorebird_ci\.yml$)'
-          # Changes an iOS build can't read: other platforms' tool code and
-          # templates, the Gradle plugin, the tool's own tests, the Android
-          # half of shorebird_tests.
-          not_ios_re='^(packages/flutter_tools/(lib/src/(android|linux|windows|web|fuchsia|custom_devices)/|gradle/|test/|templates/.*android)|packages/shorebird_tests/test/android_test\.dart$)'
           # Tool code that downloads or picks host artifacts by host OS: an
           # Android build on a Mac host takes its own branch through it.
           mac_host_re='^(bin/internal/engine\.version|packages/flutter_tools/lib/src/(artifacts|cache|flutter_cache)\.dart)$'
@@ -146,15 +145,23 @@ jobs:
           else
             echo "No changes under packages/ or bin/; skipping the tests."
           fi
-          if [[ "$all" == true || "$mac" == true ]]; then
+          # The PR's labels as they are now, not as the event saw them, so
+          # "Re-run all jobs" after adding ios-tests picks it up; if the API
+          # call fails, the event's labels.
+          labels=
+          if [[ "$EVENT" == pull_request ]]; then
+            labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name') ||
+              labels=$(printf '%b' "$EVENT_LABELS")
+          fi
+          if [[ "$mac" == true || ( "$EVENT" == pull_request && "$all" == true ) ]] ||
+            grep -qx ios-tests <<< "$labels"; then
             ios_tests=true
+          else
+            echo "Not a release PR or labeled ios-tests; skipping the iOS tests."
+          fi
+          if [[ "$all" == true || "$mac" == true ]]; then
             mac_android=true
           else
-            if [[ -n "$test_files" ]] && grep -qvE "$not_ios_re" <<< "$test_files"; then
-              ios_tests=true
-            else
-              echo "No change an iOS build reads; skipping the iOS tests."
-            fi
             if grep -qE "$mac_host_re" <<< "$files"; then
               mac_android=true
             else
