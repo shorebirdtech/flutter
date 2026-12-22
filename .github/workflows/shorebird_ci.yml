@@ -199,6 +199,14 @@ jobs:
 
     name: 🛠️ Flutter Tools Tests (${{ matrix.os }})
 
+    # Invoked via dev/bots/test.dart to match shorebird_release_tests.yml
+    # (--timeout=2000ms and root workspace package_config.json).
+    env:
+      SHARD: tool_tests
+      SUBSHARD: general
+      BOT: "true"
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+
     steps:
       - name: 📚 Git Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -206,12 +214,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: 🎯 Setup Dart
-        uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
+      - name: 🐦 Flutter (Dart SDK and engine artifacts for engine.version)
+        run: |
+          bin/flutter --version
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
 
-      - name: 🐦 Run Flutter Tools Tests
-        run: ../../bin/flutter test test/general.shard
-        working-directory: packages/flutter_tools
+      - name: 🧪 Run Flutter Tools Tests
+        run: |
+          bin/flutter pub get -C dev/bots
+          bin/cache/dart-sdk/bin/dart dev/bots/test.dart
 
   shorebird-android-tests:
     needs: changes
