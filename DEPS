@@ -18,7 +18,7 @@ vars = {
   # different upstream Dart commit, move dart_revision below to that upstream
   # commit too: engine/src/flutter/ci/scan_deps.py scans the fork at
   # dart_revision, since CI can't clone the fork.
-  "dart_sdk_revision": "b7898c1647ea2aa3e3ebd84ffc4ee918487bd6cc",
+  "dart_sdk_revision": "ab2c82d716ab5fe27454429cd065196406932027",
   "dart_sdk_git": "git@github.com:shorebirdtech/dart-sdk.git",
   "updater_git": "https://github.com/shorebirdtech/updater.git",
   "updater_rev": "c279ccf4f5f7d1ba4afab01aac450317bda70144",
