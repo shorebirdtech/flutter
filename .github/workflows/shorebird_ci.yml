@@ -33,11 +33,10 @@ jobs:
   #   release candidate gets the full Mac set before it ships (the iOS
   #   engine build runs on them by the engine filter, as release PRs change
   #   DEPS);
-  # - iOS tests run on PRs whose changed files can reach an iOS build (not
-  #   when every change is Android, Linux, Windows, web, Fuchsia or
-  #   test-only); a push to shorebird/dev that is one PR's merge skips them, as
-  #   the PR ran them (a direct push, or one whose file list is unknown,
-  #   runs them);
+  # - iOS tests (the xlarge runner, billed) gate releases, not landings:
+  #   they run on release PRs, on PRs labeled ios-tests (the author's call,
+  #   for a change an iOS build reads; label it, then rerun the workflow)
+  #   and on PRs too big to list (an upstream merge). Never on push;
   # - the macOS Android smoke test runs when bin/internal/engine.version
   #   changes (new darwin host artifacts, the Mac-only thing it covers) or
   #   the tool code that picks host artifacts by host OS does;
@@ -80,10 +79,6 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           tests_re='^(packages/|bin/|pubspec\.(yaml|lock)$|\.github/workflows/shorebird_ci\.yml$)'
-          # Changes an iOS build can't read: other platforms' tool code and
-          # templates, the Gradle plugin, the tool's own tests, the Android
-          # half of shorebird_tests.
-          not_ios_re='^(packages/flutter_tools/(lib/src/(android|linux|windows|web|fuchsia|custom_devices)/|gradle/|test/|templates/.*android)|packages/shorebird_tests/test/android_test\.dart$)'
           # Tool code that downloads or picks host artifacts by host OS: an
           # Android build on a Mac host takes its own branch through it.
           mac_host_re='^(bin/internal/engine\.version|packages/flutter_tools/lib/src/(artifacts|cache|flutter_cache)\.dart)$'
@@ -114,16 +109,6 @@ jobs:
               fi
               ;;
           esac
-
-          # from_pr: this push is one commit that a PR merged, so the PR
-          # already ran the iOS tests. A push made straight to the branch
-          # (an engine pin, a DEPS bump) or of several commits isn't.
-          from_pr=false
-          if [[ "$EVENT" == push && "$all" == false ]] &&
-            [[ $(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq .total_commits) == 1 ]] &&
-            [[ $(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at)] | length') -gt 0 ]]; then
-            from_pr=true
-          fi
 
           # Filtered into variables rather than piped into grep -q: under
           # pipefail, grep -q exiting early fails the pipeline with SIGPIPE.
@@ -159,19 +144,22 @@ jobs:
           else
             echo "No changes under packages/ or bin/; skipping the tests."
           fi
-          if [[ "$all" == true || "$mac" == true ]]; then
+          # The PR's labels as they are now, not as the event saw them, so a
+          # rerun after adding ios-tests picks it up.
+          labels=
+          if [[ "$EVENT" == pull_request ]]; then
+            labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          fi
+          if [[ "$mac" == true ]] ||
+            { [[ "$EVENT" == pull_request ]] && [[ "$all" == true ]]; } ||
+            grep -qx ios-tests <<< "$labels"; then
             ios_tests=true
+          else
+            echo "Not a release PR or labeled ios-tests; skipping the iOS tests."
+          fi
+          if [[ "$all" == true || "$mac" == true ]]; then
             mac_android=true
           else
-            if [[ "$EVENT" == push && "$from_pr" == true ]]; then
-              # Its PR ran them already; the xlarge runner is billed even
-              # on this public repo, and release PRs run every Mac job.
-              echo "A push of one PR's merge; its PR ran the iOS tests."
-            elif [[ -n "$test_files" ]] && grep -qvE "$not_ios_re" <<< "$test_files"; then
-              ios_tests=true
-            else
-              echo "No change an iOS build reads; skipping the iOS tests."
-            fi
             if grep -qE "$mac_host_re" <<< "$files"; then
               mac_android=true
             else
