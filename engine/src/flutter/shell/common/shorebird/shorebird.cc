@@ -22,6 +22,7 @@
 #include "flutter/shell/common/shorebird/updater.h"
 #include "flutter/shell/common/switches.h"
 #include "fml/logging.h"
+#include "rapidjson/document.h"
 #include "shell/platform/embedder/embedder.h"
 #include "third_party/dart/runtime/include/dart_native_api.h"
 #include "third_party/dart/runtime/include/dart_tools_api.h"
@@ -156,6 +157,26 @@ std::string GetValueFromYaml(const std::string& yaml, const std::string& key) {
     }
   }
   return "";
+}
+
+std::optional<ReleaseVersion> ParseVersionJson(const std::string& json) {
+  rapidjson::Document document;
+  document.Parse(json.c_str());
+  if (document.HasParseError() || !document.IsObject()) {
+    return std::nullopt;
+  }
+  // FindMember, not operator[]: with NDEBUG, operator[] returns a null value
+  // for a missing key, whose GetString() is a null pointer.
+  auto version = document.FindMember("version");
+  if (version == document.MemberEnd() || !version->value.IsString()) {
+    return std::nullopt;
+  }
+  ReleaseVersion release_version{version->value.GetString(), ""};
+  auto build_number = document.FindMember("build_number");
+  if (build_number != document.MemberEnd() && build_number->value.IsString()) {
+    release_version.build_number = build_number->value.GetString();
+  }
+  return release_version;
 }
 
 bool ConfigureShorebird(const ShorebirdConfigArgs& args,
