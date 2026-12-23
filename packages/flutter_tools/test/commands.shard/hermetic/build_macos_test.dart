@@ -105,7 +105,7 @@ final Platform macosPlatformWithShorebirdPublicKey = FakePlatform(
   environment: <String, String>{
     'FLUTTER_ROOT': '/',
     'HOME': '/',
-    'SHOREBIRD_PUBLIC_KEY': 'my_public_key',
+    'SHOREBIRD_PUBLIC_KEY': 'MAYCAQcCAQM=',
   },
 );
 final Platform notMacosPlatform = FakePlatform(environment: <String, String>{'FLUTTER_ROOT': '/'});
@@ -1798,7 +1798,7 @@ STDERR STUFF
 
       final String updatedYaml = shorebirdYamlFile.readAsStringSync();
       expect(updatedYaml, contains('app_id: my-app-id'));
-      expect(updatedYaml, contains('patch_public_key: my_public_key'));
+      expect(updatedYaml, contains('patch_public_key: MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw=='));
     },
     overrides: <Type, Generator>{
       FileSystem: () => fileSystem,

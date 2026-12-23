@@ -7,6 +7,7 @@ import 'package:yaml_edit/yaml_edit.dart';
 
 import '../base/file_system.dart';
 import '../globals.dart' as globals;
+import 'shorebird_public_key.dart';
 
 void updateShorebirdYaml(
   String? flavor,
@@ -78,7 +79,7 @@ Map<String, dynamic> compileShorebirdYaml(
   copyIfSet('patch_verification');
   copyIfSet('crash_reporting');
   if (publicKey != null) {
-    compiled['patch_public_key'] = publicKey;
+    compiled['patch_public_key'] = spkiPatchPublicKey(publicKey);
   }
   // An add-to-app module's own version, which the updater sends as
   // release_version in place of the host app's version.
