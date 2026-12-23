@@ -73,14 +73,14 @@ patch_verification: strict
       final Map<String, dynamic> compiled2 = compileShorebirdYaml(
         yamlMap,
         flavor: 'foo',
-        publicKey: '4-a',
+        publicKey: 'MAYCAQcCAQM=',
       );
       expect(compiled2, <String, dynamic>{
         'app_id': '2-a',
         'auto_update': false,
         'base_url': 'https://example.com',
         'patch_verification': 'strict',
-        'patch_public_key': '4-a',
+        'patch_public_key': 'MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw==',
       });
     });
     test('edit in place', () {
@@ -96,7 +96,7 @@ base_url: https://example.com
       final Directory tempDir = Directory.systemTemp.createTempSync('shorebird_yaml_test.');
       final tempFile = File('${tempDir.path}/shorebird.yaml');
       tempFile.writeAsStringSync(yamlContents);
-      updateShorebirdYaml('foo', tempFile.path, publicKey: '4-a');
+      updateShorebirdYaml('foo', tempFile.path, publicKey: 'MAYCAQcCAQM=');
       final String updatedContents = tempFile.readAsStringSync();
       // Order is not guaranteed, so parse as YAML to compare.
       final YamlDocument updated = loadYamlDocument(updatedContents);

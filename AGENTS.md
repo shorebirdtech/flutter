@@ -185,7 +185,9 @@ means hosting CanvasKit ourselves.
   `SHOREBIRD_PUBLIC_KEY` environment variable by `flutter build`, which passes
   it to `flutter assemble` as the `ShorebirdPublicKey` define and records it
   in the generated Xcode and CMake configs; `flutter assemble` itself
-  ignores the variable), and no `flavors:` map. It is written over the
+  ignores the variable; the CLI passes base64 PKCS#1 and the compiled file
+  holds base64 SubjectPublicKeyInfo DER, converted by `spkiPatchPublicKey`),
+  and no `flavors:` map. It is written over the
   copied asset under the same name, `shorebird.yaml`.
 
 The engine and the Rust updater have no concept of flavors; flavor resolution

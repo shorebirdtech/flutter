@@ -48,7 +48,7 @@ final Platform windowsPlatformWithPublicKey = FakePlatform(
     'PROGRAMFILES(X86)': r'C:\Program Files (x86)\',
     'FLUTTER_ROOT': flutterRoot,
     'USERPROFILE': '/',
-    'SHOREBIRD_PUBLIC_KEY': 'my_public_key',
+    'SHOREBIRD_PUBLIC_KEY': 'MAYCAQcCAQM=',
   },
 );
 final Platform notWindowsPlatform = FakePlatform(
@@ -1241,7 +1241,7 @@ No file or variants found for asset: images/a_dot_burr.jpeg.
 
       final String updatedYaml = shorebirdYamlFile.readAsStringSync();
       expect(updatedYaml, contains('app_id: my-app-id'));
-      expect(updatedYaml, contains('patch_public_key: my_public_key'));
+      expect(updatedYaml, contains('patch_public_key: MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw=='));
     },
     overrides: <Type, Generator>{
       FileSystem: () => fileSystem,

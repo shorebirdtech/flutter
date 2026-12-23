@@ -484,7 +484,11 @@ flutter:
     testUsingContext(
       'writes patch_public_key from the ShorebirdPublicKey define',
       () async {
-        environment.defines[kShorebirdPublicKey] = encodeShorebirdPublicKey('key//a+b=');
+        environment.defines[kShorebirdPublicKey] = encodeShorebirdPublicKey(
+          // An RSA key with '/' and '+' in its base64, which the define's own
+          // encoding must carry through.
+          'MIIBCgKCAQEA4kp/5heNsy4jGEBQ9ehFyvAp9JIVlwAEybnJ4oOX1dLsD0Neym8KASS1xsPYNzyqo3xTRIQcqJsLmXB2SyYBNeGPKqHvg63Cbze564mc7wF2inCKf8qn5/52qxhUNYdB3/f0J90UDsao9rSWr+B6dywUMKfhVIICcAgEXxRGUJLEUu/lQHIqpPaYTHrb8LbaxmPkjNM915aT45YglWdZ0SX76D7Cv1+ISVeuwfU0AJnndPySiF+Iq4mjJw1TwSyo2trwygZag35QzWNfFql1OY/iGrge84zonMCUtXviiAj2NBvijvAFDt2fgQ2k7kpbI+jS/Ji9fz/IyWA0fnQhwQIDAQAB',
+        );
         writeProjectWithShorebirdYaml();
 
         await const CopyAssets().build(environment);
@@ -494,7 +498,7 @@ flutter:
         );
         expect(loadYaml(compiled.readAsStringSync()), <String, String>{
           'app_id': 'base-app-id',
-          'patch_public_key': 'key//a+b=',
+          'patch_public_key': 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4kp/5heNsy4jGEBQ9ehFyvAp9JIVlwAEybnJ4oOX1dLsD0Neym8KASS1xsPYNzyqo3xTRIQcqJsLmXB2SyYBNeGPKqHvg63Cbze564mc7wF2inCKf8qn5/52qxhUNYdB3/f0J90UDsao9rSWr+B6dywUMKfhVIICcAgEXxRGUJLEUu/lQHIqpPaYTHrb8LbaxmPkjNM915aT45YglWdZ0SX76D7Cv1+ISVeuwfU0AJnndPySiF+Iq4mjJw1TwSyo2trwygZag35QzWNfFql1OY/iGrge84zonMCUtXviiAj2NBvijvAFDt2fgQ2k7kpbI+jS/Ji9fz/IyWA0fnQhwQIDAQAB',
         });
       },
       overrides: <Type, Generator>{
