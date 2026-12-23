@@ -44,9 +44,12 @@ class InvalidShorebirdPublicKeyException implements Exception {
 /// is written. A release and its patches build with the same Flutter revision,
 /// so they always embed the same form.
 ///
-/// A [key] that is already SPKI is returned unchanged. Anything else throws
-/// [InvalidShorebirdPublicKeyException]: an app built with it would refuse
-/// every signed patch.
+/// A [key] that is already an RSA SPKI is returned as is (re-encoded in
+/// standard base64, the alphabet the updater decodes). Anything else throws
+/// [InvalidShorebirdPublicKeyException], since an app built with it would
+/// refuse every signed patch. This checks only that the key is RSA in DER of
+/// the right shape; whether the engine accepts the key itself (its size, for
+/// one) is the engine's call.
 String spkiPatchPublicKey(String key) {
   final Uint8List der;
   try {
@@ -54,25 +57,55 @@ String spkiPatchPublicKey(String key) {
   } on FormatException catch (error) {
     throw InvalidShorebirdPublicKeyException('not base64 (${error.message})');
   }
-  final outer = _Der.read(der, 0);
-  if (outer.tag != _tagSequence || outer.end != der.length) {
-    throw InvalidShorebirdPublicKeyException('not a single DER SEQUENCE');
-  }
-  final List<_Der> fields = outer.children(der);
+  final List<_Der> fields = _sequence(der);
   final tags = <int>[for (final _Der field in fields) field.tag];
   if (_listEquals(tags, const <int>[_tagSequence, _tagBitString])) {
-    return key;
+    final _Der algorithm = fields[0];
+    final _Der bits = fields[1];
+    if (!_listEquals(
+      der.sublist(algorithm.offset, algorithm.end),
+      _rsaEncryptionAlgorithmIdentifier,
+    )) {
+      throw InvalidShorebirdPublicKeyException('a SubjectPublicKeyInfo for a key that is not RSA');
+    }
+    if (bits.start == bits.end || der[bits.start] != 0) {
+      throw InvalidShorebirdPublicKeyException('a key BIT STRING with unused bits');
+    }
+    _checkPkcs1(Uint8List.sublistView(der, bits.start + 1, bits.end));
+    return base64.encode(der);
   }
-  if (!_listEquals(tags, const <int>[_tagInteger, _tagInteger])) {
-    throw InvalidShorebirdPublicKeyException(
-      'expected a modulus and exponent or an algorithm and key',
-    );
-  }
+  _checkPkcs1(der);
   // A BIT STRING's content is its count of unused bits (0), then the bits.
   final List<int> bitString = _encode(_tagBitString, <int>[0, ...der]);
   return base64.encode(
     _encode(_tagSequence, <int>[..._rsaEncryptionAlgorithmIdentifier, ...bitString]),
   );
+}
+
+/// The elements of the DER SEQUENCE that is the whole of [der].
+List<_Der> _sequence(Uint8List der) {
+  final outer = _Der.read(der, 0);
+  if (outer.tag != _tagSequence || outer.end != der.length) {
+    throw InvalidShorebirdPublicKeyException('not a single DER SEQUENCE');
+  }
+  return outer.children(der);
+}
+
+/// Throws unless [der] is a PKCS#1 RSAPublicKey: a SEQUENCE of two positive
+/// INTEGERs, the modulus and the exponent.
+void _checkPkcs1(Uint8List der) {
+  final List<_Der> fields = _sequence(der);
+  final bool isPkcs1 =
+      fields.length == 2 &&
+      fields.every(
+        (_Der field) =>
+            field.tag == _tagInteger && field.start < field.end && der[field.start] & 0x80 == 0,
+      );
+  if (!isPkcs1) {
+    throw InvalidShorebirdPublicKeyException(
+      'expected a positive modulus and exponent, or an RSA algorithm and key',
+    );
+  }
 }
 
 bool _listEquals(List<int> a, List<int> b) {
@@ -105,7 +138,7 @@ List<int> _encode(int tag, List<int> content) {
 
 /// One DER element: its tag and where its content starts and ends.
 class _Der {
-  _Der(this.tag, this.start, this.end);
+  _Der(this.tag, this.offset, this.start, this.end);
 
   /// Reads the element at [offset] of [bytes].
   factory _Der.read(Uint8List bytes, int offset) {
@@ -125,14 +158,24 @@ class _Der {
       for (var i = 0; i < count; i++) {
         length = (length << 8) | bytes[position++];
       }
+      // DER writes each length in the fewest bytes: the short form below
+      // 0x80, and no leading zero byte.
+      if (length < 0x80 || bytes[position - count] == 0) {
+        throw InvalidShorebirdPublicKeyException('a length not in DER');
+      }
     }
     if (position + length > bytes.length) {
       throw InvalidShorebirdPublicKeyException('truncated');
     }
-    return _Der(tag, position, position + length);
+    return _Der(tag, offset, position, position + length);
   }
 
   final int tag;
+
+  /// Where the element's tag is.
+  final int offset;
+
+  /// Where its content starts.
   final int start;
   final int end;
 

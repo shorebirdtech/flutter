@@ -24,7 +24,9 @@ void main() {
         (projectDirectory) async {
           final originalYaml = projectDirectory.shorebirdYaml;
 
-          const base64PublicKey = 'public_123';
+          // A toy RSA key (n = 7, e = 3) as PKCS#1, which the build writes
+          // as SubjectPublicKeyInfo (shorebird_public_key_test.dart).
+          const base64PublicKey = 'MAYCAQcCAQM=';
           await projectDirectory.runFlutterBuildApk(
             environment: {'SHOREBIRD_PUBLIC_KEY': base64PublicKey},
           );
@@ -34,7 +36,10 @@ void main() {
 
           expect(generatedYaml.keys, containsAll(originalYaml.keys));
 
-          expect(generatedYaml['patch_public_key'], equals(base64PublicKey));
+          expect(
+            generatedYaml['patch_public_key'],
+            equals('MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw=='),
+          );
         },
       );
     });
@@ -58,7 +63,9 @@ void main() {
         testWithShorebirdProject(
           'correctly changes the app id and adds the public key',
           (projectDirectory) async {
-            const base64PublicKey = 'public_123';
+            // A toy RSA key (n = 7, e = 3) as PKCS#1, which the build writes
+            // as SubjectPublicKeyInfo (shorebird_public_key_test.dart).
+            const base64PublicKey = 'MAYCAQcCAQM=';
             await projectDirectory.addProjectFlavors();
             projectDirectory.addShorebirdFlavors();
 
@@ -71,7 +78,10 @@ void main() {
                 .getGeneratedAndroidShorebirdYaml(flavor: 'internal');
 
             expect(generatedYaml['app_id'], equals('internal_123'));
-            expect(generatedYaml['patch_public_key'], equals(base64PublicKey));
+            expect(
+              generatedYaml['patch_public_key'],
+              equals('MBowDQYJKoZIhvcNAQEBBQADCQAwBgIBBwIBAw=='),
+            );
           },
         );
       });

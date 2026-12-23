@@ -508,6 +508,32 @@ flutter:
     );
 
     testUsingContext(
+      'fails the build when the ShorebirdPublicKey define is not an RSA key',
+      () async {
+        environment.defines[kShorebirdPublicKey] = encodeShorebirdPublicKey('my_public_key');
+        writeProjectWithShorebirdYaml();
+
+        await expectLater(
+          const CopyAssets().build(environment),
+          throwsA(
+            isA<Exception>().having(
+              (Exception e) => e.toString(),
+              'message',
+              allOf(
+                contains('Failed to generate shorebird configuration'),
+                contains('SHOREBIRD_PUBLIC_KEY'),
+              ),
+            ),
+          ),
+        );
+      },
+      overrides: <Type, Generator>{
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+
+    testUsingContext(
       'writes release_version from the ShorebirdReleaseVersion define',
       () async {
         // 1.10 would read back as the number 1.1 if written unquoted.
