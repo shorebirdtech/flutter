@@ -21,6 +21,7 @@ on:
       - DEPS
       - engine/src/flutter/ci/scan_deps.py
       - engine/src/flutter/ci/compatibility_helper.py
+      - shorebird/ci/scan_deps_test.py
       - .github/workflows/shorebird_third_party_scan.yml
       # The lockfile-scan job's inputs.
       - "**/pubspec.lock"
@@ -31,6 +32,7 @@ on:
       - DEPS
       - engine/src/flutter/ci/scan_deps.py
       - engine/src/flutter/ci/compatibility_helper.py
+      - shorebird/ci/scan_deps_test.py
       - .github/workflows/shorebird_third_party_scan.yml
       # The lockfile-scan job's inputs.
       - "**/pubspec.lock"
@@ -56,6 +58,9 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      - name: 🧪 Test scan_deps.py
+        run: python3 shorebird/ci/scan_deps_test.py
 
       # scan_deps.py exits 1 when a git dep has neither an upstream_ var nor a
       # NOT_SHIPPED entry, or its upstream commit can't be resolved, but still

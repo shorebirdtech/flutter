@@ -272,6 +272,28 @@ def get_recorded_upstream_commit(dep_dir, pinned, upstream):
   return None
 
 
+def get_pin_on_upstream(dep_dir, pinned):
+  """
+  Returns pinned as a full commit SHA when one of upstream's own branches or
+  tags contains it, else None. Expects them in refs/remotes/upstream/ and
+  refs/upstream-tags/, apart from the mirror's own refs.
+
+  Shorebird's: flutter/flutter always takes the merge-base with upstream's
+  default branch, which maps a pin on a release branch (brotli v1.2.1) back to
+  where that branch forked, so osv-scanner reports CVEs the release fixed.
+  """
+  containing_ref = git_output(
+      dep_dir, [
+          'for-each-ref', '--count=1', '--format=%(refname)', '--contains', pinned,
+          'refs/remotes/upstream/', 'refs/upstream-tags/'
+      ]
+  ).strip()
+  if not containing_ref:
+    return None
+  print('Pinned commit is on upstream, in ' + containing_ref)
+  return git_output(dep_dir, ['rev-parse', pinned + '^{commit}']).strip()
+
+
 def get_dep_name(url):
   """The name a dep's upstream_ var in DEPS uses: the URL's last path segment, up to any '.'."""
   return url.split('/')[-1].split('.')[0]
@@ -289,6 +311,8 @@ def get_common_ancestor(dep, deps_list):
   From there,  git merge-base operates using the HEAD
   commit SHA of the upstream branch and the pinned
   SHA value of the mirrored branch
+
+  A pin that is itself an upstream commit is returned as is.
   """
   # dep[0] contains the mirror repo.
   # dep[1] contains the mirror's pinned SHA.
@@ -317,9 +341,17 @@ def get_common_ancestor(dep, deps_list):
       print('Upstream commit: ' + recorded_commit)
       return recorded_commit, upstream
 
-    # Fetch the upstream dep as a remote.
+    # Fetch the upstream dep as a remote. Shorebird's: upstream's tags go in
+    # their own namespace (flutter/flutter's plain fetch mixes them with the
+    # mirror's), for get_pin_on_upstream.
     subprocess.check_output(['git', 'remote', 'add', 'upstream', upstream], cwd=temp_dep_dir)
-    subprocess.check_output(['git', 'fetch', '--quiet', 'upstream'], cwd=temp_dep_dir)
+    refspecs = ['+refs/heads/*:refs/remotes/upstream/*', '+refs/tags/*:refs/upstream-tags/*']
+    subprocess.check_output(['git', 'fetch', '--quiet', 'upstream'] + refspecs, cwd=temp_dep_dir)
+    upstream_pin = get_pin_on_upstream(temp_dep_dir, dep[1])
+    if upstream_pin:
+      print('Upstream commit: ' + upstream_pin)
+      return upstream_pin, upstream
+
     # Get name of the default branch for upstream (e.g. main/master/etc.).
     default_branch = subprocess.check_output(
         'git remote show upstream ' + "| sed -n \'/HEAD branch/s/.*: //p\'",
