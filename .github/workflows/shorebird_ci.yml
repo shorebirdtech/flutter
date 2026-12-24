@@ -11,8 +11,9 @@ on:
       - shorebird/dev
 
 permissions:
-  # The engine workflows look up earlier passes, which are artifacts
-  # (shorebird/ci/engine_pass.sh); a called workflow gets no more than this.
+  # The changes job and the engine workflows look up earlier passes, which
+  # are artifacts (shorebird/ci/engine_pass.sh); a called workflow gets no
+  # more than this.
   actions: read
   contents: read
   # The changes job lists the PR's files.
@@ -23,9 +24,10 @@ jobs:
   # named in bin/internal/engine.version, so a PR that changes nothing under
   # packages/ or bin/ (engine sources, DEPS and Dart rolls, other workflows,
   # shorebird/ci) can't change their result. Such PRs skip them; pushes to
-  # shorebird/dev always run the Linux ones (release branches get no push
-  # run). The repo is public, so standard GitHub runners are free; the iOS
-  # job's xlarge runner and the Namespace Mac runner are billed.
+  # shorebird/dev run the Linux ones (release branches get no push run),
+  # unless the PR's run passed them on the same tree (the pass step). The
+  # repo is public, so standard GitHub runners are free; the iOS job's xlarge
+  # runner and the Namespace Mac runner are billed.
   #
   # Mac jobs run only where a Mac is what's tested (the CI section of
   # AGENTS.md has the table):
@@ -66,6 +68,10 @@ jobs:
       ios_engine: ${{ steps.filter.outputs.ios_engine }}
       mac_android: ${{ steps.filter.outputs.mac_android }}
       tools_os: ${{ steps.filter.outputs.tools_os }}
+      # The pass a PR's run records, and on a push the run that already
+      # passed on this tree, if any: its jobs are then skipped.
+      pass_artifact: ${{ steps.pass.outputs.artifact }}
+      passed_in: ${{ steps.pass.outputs.run }}
     steps:
       - id: filter
         env:
@@ -190,13 +196,33 @@ jobs:
             echo "tools_os=$tools_os"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # continue-on-error on these two: a failed lookup leaves the jobs to
+      # run, rather than skipping them all and turning ci red.
+      - name: 📚 Git Checkout
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: shorebird/ci
+          persist-credentials: false
+
+      # A PR's run tests its merge with shorebird/dev. When nothing lands
+      # before it is squashed, the push has that same tree. The variant keeps
+      # a push that needs the macOS smoke test off a pass that didn't run it.
+      - name: ♻️ Look for an earlier pass
+        id: pass
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANT: ${{ steps.filter.outputs.mac_android == 'true' && 'mac' || 'linux' }}
+        run: bash shorebird/ci/engine_pass.sh ci "$VARIANT"
+
   # NOTE: Windows is not included because shorebird_tests depends on
   # flutter_flavorizr which requires Xcode. Additionally, flutter_tools
   # tests on Windows would need additional setup work.
 
   flutter-tools-tests:
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.tests == 'true' && needs.changes.outputs.passed_in == ''
     strategy:
       fail-fast: false
       matrix:
@@ -233,7 +259,7 @@ jobs:
 
   shorebird-android-tests:
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.tests == 'true' && needs.changes.outputs.passed_in == ''
     # Android tests run on Ubuntu (faster runners, no macOS needed)
     runs-on: ubuntu-latest
 
@@ -310,7 +336,7 @@ jobs:
 
   shorebird-macos-android-smoke-test:
     needs: changes
-    if: needs.changes.outputs.mac_android == 'true'
+    if: needs.changes.outputs.mac_android == 'true' && needs.changes.outputs.passed_in == ''
     # Quick sanity check that Android builds work on a macOS host too: they
     # use the darwin gen_snapshot and host artifacts engine.version names.
     # Its own job so it runs alongside the iOS tests instead of after them.
@@ -354,9 +380,12 @@ jobs:
   # break: ktlint over the Kotlin we change in the Flutter Gradle plugin and
   # dart format over every Dart file. The rest of the shard runs only in
   # shorebird_release_tests.yml, at 17 minutes against about 8 for these
-  # three. Unconditional rather than behind changes, because the format
-  # validation reads dev/, examples/ and docs/, which that filter leaves out.
+  # three. Skipped only for an earlier pass, never by changes' file filter,
+  # because the format validation reads dev/, examples/ and docs/, which that
+  # filter leaves out.
   analyze-lint-format:
+    needs: changes
+    if: needs.changes.outputs.passed_in == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -403,10 +432,12 @@ jobs:
   # Catches a workflow GitHub would refuse to start (it fails such a
   # workflow's runs with no jobs and no error on the PR), plus shellcheck over
   # every run: script. Scoped to the fork's own workflows, since the other 20
-  # files in that directory are upstream's. Unconditional rather than behind
-  # changes, because that filter doesn't cover shorebird/ci/, where the config
-  # it reads lives.
+  # files in that directory are upstream's. Skipped only for an earlier pass,
+  # never by changes' file filter, which doesn't cover shorebird/ci/, where
+  # the config it reads lives.
   actionlint:
+    needs: changes
+    if: needs.changes.outputs.passed_in == ''
     runs-on: ubuntu-latest
     # The image pull is the only network step; bound it so a registry stall
     # fails fast instead of holding the required check.
@@ -455,6 +486,46 @@ jobs:
     uses: ./.github/workflows/shorebird_android_engine_build.yml
     secrets:
       DART_SDK_DEPLOY_KEY: ${{ secrets.DART_SDK_DEPLOY_KEY }}
+
+  # Lets the push of this PR's squash skip the jobs above when it has the
+  # same tree (shorebird/ci/engine_pass.sh). Records only a run that passed
+  # every job such a push would run, so not a PR whose tests were skipped.
+  # Best effort: a failure here costs a rerun later, never the check.
+  record-pass:
+    name: 📝 Record the pass
+    needs:
+      - changes
+      - flutter-tools-tests
+      - shorebird-android-tests
+      - shorebird-macos-android-smoke-test
+      - analyze-lint-format
+      - actionlint
+    # !cancelled(): the smoke test is usually skipped, which would skip this.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.outputs.pass_artifact != '' &&
+      needs.flutter-tools-tests.result == 'success' &&
+      needs.shorebird-android-tests.result == 'success' &&
+      needs.analyze-lint-format.result == 'success' &&
+      needs.actionlint.result == 'success' &&
+      (needs.changes.outputs.mac_android != 'true' ||
+      needs.shorebird-macos-android-smoke-test.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: 📝 Write the pass
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/pass.txt"
+
+      - name: 📝 Upload the pass
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.changes.outputs.pass_artifact }}
+          path: ${{ runner.temp }}/pass.txt
+          retention-days: 30
+          # A re-run attempt of a run uploads the same name again.
+          overwrite: true
 
   # Aggregator required by branch protection on shorebird/dev so the rule can
   # list a single context ("ci") instead of every matrix-expanded job above.
