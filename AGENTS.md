@@ -138,6 +138,9 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
   `DEPS`, `engine/`, the workflow and the script). On a hit the result job is
   green without running. A re-run attempt runs for real; otherwise delete the
   `shorebird-pass-<job>-<key>` artifact to force one.
+- `shorebird_ci.yml` on a push skips its jobs when the PR's run passed them on
+  the same tree (same script, keyed on the whole tree); `ci` is still green,
+  and the `changes` job's summary links the run that passed.
 - `_build_engine`'s engine builds cache compiles with sccache, which won't
   cache a compile carrying an `-Xclang` flag it doesn't know ("Can't handle
   UnknownFlag arguments with -Xclang"), so every such compile reruns. Spell a
