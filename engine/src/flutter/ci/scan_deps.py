@@ -281,6 +281,10 @@ def get_pin_on_upstream(dep_dir, pinned):
   Shorebird's: flutter/flutter always takes the merge-base with upstream's
   default branch, which maps a pin on a release branch (brotli v1.2.1) back to
   where that branch forked, so osv-scanner reports CVEs the release fixed.
+
+  The cost: OSV knows a commit is vulnerable only if it leads up to the
+  recorded fix. A fix recorded only on the default branch doesn't match a
+  release-branch pin that lacks it, where the merge-base would have.
   """
   containing_ref = git_output(
       dep_dir, [
@@ -312,7 +316,8 @@ def get_common_ancestor(dep, deps_list):
   commit SHA of the upstream branch and the pinned
   SHA value of the mirrored branch
 
-  A pin that is itself an upstream commit is returned as is.
+  Two cases come first: a mirror that records the upstream commit it was built
+  from maps to that commit, and a pin on an upstream branch or tag to itself.
   """
   # dep[0] contains the mirror repo.
   # dep[1] contains the mirror's pinned SHA.
