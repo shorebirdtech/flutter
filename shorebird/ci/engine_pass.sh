@@ -38,8 +38,8 @@ job="$1"
 variant="${2:-}"
 workflow=".github/workflows/shorebird_$job.yml"
 # ls-tree lists a missing path as nothing, so a wrong <job> would still
-# make a key.
-git cat-file -e "HEAD:$workflow" || { echo "::error::No $workflow"; exit 1; }
+# make a key. (cat-file would fetch the file: a sparse checkout lacks it.)
+[[ -n "$(git ls-tree HEAD "$workflow")" ]] || { echo "::error::No $workflow"; exit 1; }
 if [[ "$job" == ci ]]; then
   key=$(git rev-parse 'HEAD^{tree}')
 else
