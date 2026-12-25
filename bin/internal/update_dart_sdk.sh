@@ -147,7 +147,16 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     verbose_curl="--verbose"
   fi
 
-  curl ${verbose_curl} --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 || {
+  # Shorebird: send SHOREBIRD_DOWNLOAD_TOKEN, when set, to the storage host.
+  # Upstream sends no credentials. curl reads the header from stdin so that the
+  # token isn't in its arguments, which any user of the machine can list, and
+  # drops it when redirected to another host.
+  download_token_config=""
+  if [[ -n "$SHOREBIRD_DOWNLOAD_TOKEN" && "$DART_SDK_BASE_URL" == https://* ]]; then
+    download_token_config="header = \"Authorization: Bearer $SHOREBIRD_DOWNLOAD_TOKEN\""
+  fi
+
+  curl --config - ${verbose_curl} --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 <<< "$download_token_config" || {
     curlExitCode=$?
     # Handle range errors specially: retry again with disabled ranges (`--continue-at -` argument)
     # When this could happen:
@@ -161,7 +170,7 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     if [ "$curlExitCode" -ne 33 ]; then
       exit "$curlExitCode"
     fi
-    curl ${verbose_curl} --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1
+    curl --config - ${verbose_curl} --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 <<< "$download_token_config"
   } || {
     >&2 echo
     >&2 echo "Failed to retrieve the Dart SDK from: $DART_SDK_URL"

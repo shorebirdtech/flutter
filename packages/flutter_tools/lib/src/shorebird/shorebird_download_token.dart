@@ -1,0 +1,30 @@
+// Copyright 2014 The Flutter Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+import '../base/io.dart';
+import '../base/net.dart';
+import '../base/platform.dart';
+import '../cache.dart';
+
+/// The environment variable holding the token to download Flutter
+/// artifacts with, set by the Shorebird CLI.
+const kShorebirdDownloadToken = 'SHOREBIRD_DOWNLOAD_TOKEN';
+
+/// Sends [kShorebirdDownloadToken], when set, with a [request] for [url] on the
+/// host that serves Flutter's artifacts, and with no other.
+///
+/// [HttpClient] drops the header when it is redirected to another host, as
+/// some downloads are, to a signed URL.
+void addShorebirdDownloadToken(HttpClientRequest request, Uri url, Platform platform) {
+  final String? token = platform.environment[kShorebirdDownloadToken];
+  if (token == null || token.isEmpty) {
+    return;
+  }
+  final Uri? storage = Uri.tryParse(
+    platform.environment[kFlutterStorageBaseUrl] ?? kShorebirdStorageUrl,
+  );
+  if (url.isScheme('https') && url.host == storage?.host && url.port == storage?.port) {
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+  }
+}
