@@ -36,6 +36,7 @@ import 'base/user_messages.dart';
 import 'base/utils.dart' show getElapsedAsSeconds, getSizeAsPlatformMB;
 import 'convert.dart';
 import 'features.dart';
+import 'shorebird/shorebird_download_token.dart';
 
 const kShorebirdStorageUrl = 'https://download.shorebird.dev';
 const kFlutterRootEnvironmentVariableName =
@@ -1365,6 +1366,8 @@ class ArtifactUpdater {
     }
 
     final HttpClientRequest request = await _httpClient.getUrl(url);
+    // Shorebird: upstream sends no credentials.
+    addShorebirdDownloadToken(request, url, _platform);
     final HttpClientResponse response = await request.close();
     if (response.statusCode != HttpStatus.ok) {
       throw Exception(response.statusCode);

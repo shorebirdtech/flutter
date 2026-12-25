@@ -14,6 +14,31 @@ void main() {
       expect(projectDirectory.getGeneratedAndroidShorebirdYaml(), completes);
     });
 
+    testWithShorebirdProject(
+      'the Gradle plugin reads SHOREBIRD_DOWNLOAD_TOKEN',
+      (projectDirectory) async {
+        // So that the build has nothing to download before it runs Gradle: the
+        // flutter tool refuses this token too.
+        await projectDirectory.runFlutterPrecacheAndroid();
+
+        await expectLater(
+          projectDirectory.runFlutterBuildApk(
+            environment: {'SHOREBIRD_DOWNLOAD_TOKEN': 'not valid'},
+          ),
+          throwsA(
+            isA<Exception>().having(
+              (e) => '$e',
+              'message',
+              allOf(
+                contains('FAILURE: Build failed with an exception.'),
+                contains('SHOREBIRD_DOWNLOAD_TOKEN is not a valid token.'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
     group('when passing the public key through the environment variable', () {
       testWithShorebirdProject(
         'adds the public key on top of the original file',

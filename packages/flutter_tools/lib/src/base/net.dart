@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 
 import '../convert.dart';
 import '../shorebird/network_trace_span.dart';
+import '../shorebird/shorebird_download_token.dart';
 import 'common.dart';
 import 'file_system.dart';
 import 'io.dart';
@@ -99,6 +100,8 @@ class Net {
       } else {
         request = await httpClient.getUrl(url);
       }
+      // Shorebird: upstream sends no credentials.
+      addShorebirdDownloadToken(request, url, _platform);
       response = await request.close();
     } on ArgumentError catch (error) {
       traceSpan.record(errorKind: 'ArgumentError');
