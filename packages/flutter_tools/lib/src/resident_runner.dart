@@ -47,6 +47,7 @@ import 'macos/xcode.dart';
 import 'project.dart';
 import 'run_cold.dart';
 import 'run_hot.dart';
+import 'shorebird/shorebird_driver.dart';
 import 'version.dart';
 import 'vmservice.dart';
 
@@ -1035,6 +1036,9 @@ abstract class ResidentRunner extends ResidentHandlers {
       // Needed for Dart plugin registry generation.
       kTargetFile: mainPath,
       kBuildMode: debuggingOptions.buildInfo.mode.cliName,
+      // Shorebird: tells the generated plugin registrant to add the driver.
+      if (hasShorebirdDriver(debuggingOptions.buildInfo))
+        kDartDefines: encodeDartDefines(debuggingOptions.buildInfo.dartDefines),
     },
   );
 
@@ -1139,6 +1143,7 @@ abstract class ResidentRunner extends ResidentHandlers {
 
   @override
   Future<void> runSourceGenerators() async {
+    refreshShorebirdDriverPackageConfig(debuggingOptions.buildInfo, fileSystem);
     final compositeTarget = CompositeTarget(<Target>[
       buildTargets.generateLocalizationsTarget,
       buildTargets.dartPluginRegistrantTarget,

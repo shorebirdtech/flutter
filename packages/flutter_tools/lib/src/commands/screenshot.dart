@@ -12,6 +12,7 @@ import '../context/tool_context.dart';
 import '../convert.dart';
 import '../device.dart';
 import '../runner/flutter_command.dart';
+import '../shorebird/shorebird_screen_text.dart';
 import '../vmservice.dart';
 
 const _kOut = 'out';
@@ -19,6 +20,8 @@ const _kType = 'type';
 const _kVmServiceUrl = 'vm-service-url';
 const _kDeviceType = 'device';
 const _kSkiaType = 'skia';
+// Shorebird: upstream has only the two above.
+const _kTextType = 'text';
 
 /// The `flutter screenshot` command, which captures a screenshot from a connected device.
 class ScreenshotCommand extends FlutterCommand {
@@ -43,13 +46,17 @@ class ScreenshotCommand extends FlutterCommand {
       _kType,
       valueHelp: 'type',
       help: 'The type of screenshot to retrieve.',
-      allowed: const <String>[_kDeviceType, _kSkiaType],
+      allowed: const <String>[_kDeviceType, _kSkiaType, _kTextType],
       allowedHelp: const <String, String>{
         _kDeviceType:
             "Delegate to the device's native screenshot capabilities. This "
             'screenshots the entire screen currently being displayed (including content '
             'not rendered by Flutter, like the device status bar).',
         _kSkiaType: 'Render the Flutter app as a Skia picture. Requires "--$_kVmServiceUrl".',
+        _kTextType:
+            'Print what the app running from this folder has on screen, as text: each '
+            'label, button and field, with its state. Prints to the console unless '
+            '"--$_kOut" is given.',
       },
       defaultsTo: _kDeviceType,
     );
@@ -94,6 +101,8 @@ class ScreenshotCommand extends FlutterCommand {
         if (!device!.supportsScreenshot) {
           throwToolExit('Screenshot not supported for ${device!.displayName}.');
         }
+      case _kTextType when vmServiceUrl == null:
+        break;
       default:
         if (vmServiceUrl == null) {
           throwToolExit('VM Service URI must be specified for screenshot type $screenshotType');
@@ -124,6 +133,8 @@ class ScreenshotCommand extends FlutterCommand {
         await runScreenshot(outputFile);
       case _kSkiaType:
         success = await runSkia(outputFile);
+      case _kTextType:
+        await runText(outputFile);
     }
 
     return success ? FlutterCommandResult.success() : FlutterCommandResult.fail();
@@ -180,6 +191,23 @@ class ScreenshotCommand extends FlutterCommand {
     _showOutputFileInfo(outputFile);
     ensureOutputIsNotJsonRpcError(outputFile);
     return true;
+  }
+
+  Future<void> runText(File? outputFile) async {
+    final String? vmServiceUrl = stringArg(_kVmServiceUrl);
+    final String text = await ShorebirdScreenText(
+      artifacts: toolContext.artifacts,
+      fileSystem: toolContext.fs,
+      logger: toolContext.logger,
+      processUtils: toolContext.processUtils,
+      connect: _vmServiceConnector,
+    ).read(vmService: vmServiceUrl == null ? null : Uri.parse(vmServiceUrl));
+    if (outputFile == null) {
+      toolContext.logger.printStatus(text, wrap: false);
+    } else {
+      outputFile.writeAsStringSync('$text\n');
+      _showOutputFileInfo(outputFile);
+    }
   }
 
   static void checkOutput(File outputFile, FileSystem fs) {

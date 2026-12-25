@@ -34,6 +34,7 @@ import '../hook_runner.dart' show hookRunner;
 import '../project.dart';
 import '../resident_runner.dart';
 import '../run_hot.dart';
+import '../shorebird/shorebird_driver.dart';
 import '../vmservice.dart';
 import '../web/chrome.dart';
 import '../web/compile.dart';
@@ -749,6 +750,7 @@ class ResidentWebRunner extends ResidentRunner {
         importedEntrypoint.toString(),
         languageVersion: languageVersion,
         pluginRegistrantEntrypoint: generatedImport,
+        shorebirdDriver: hasShorebirdDriver(debuggingOptions.buildInfo),
       );
 
       result.writeAsStringSync(entrypoint);
