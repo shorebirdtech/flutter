@@ -23,6 +23,8 @@ void addShorebirdDownloadToken(HttpClientRequest request, Uri url, Platform plat
   if (token == null || token.isEmpty) {
     return;
   }
+  // As in [Cache.storageBaseUrl], which [Net] has no [Cache] to ask. An engine
+  // realm's host differs there, and is sent no token.
   final Uri? storage = Uri.tryParse(
     platform.environment[kFlutterStorageBaseUrl] ?? kShorebirdStorageUrl,
   );

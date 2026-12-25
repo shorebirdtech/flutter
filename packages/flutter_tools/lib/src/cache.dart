@@ -1366,7 +1366,8 @@ class ArtifactUpdater {
     }
 
     final HttpClientRequest request = await _httpClient.getUrl(url);
-    addShorebirdDownloadToken(request, url, _platform); // Shorebird
+    // Shorebird: upstream sends no credentials.
+    addShorebirdDownloadToken(request, url, _platform);
     final HttpClientResponse response = await request.close();
     if (response.statusCode != HttpStatus.ok) {
       throw Exception(response.statusCode);

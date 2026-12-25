@@ -53,7 +53,9 @@ if ($engineRealm) {
 $downloadHeaders = @{}
 if ($Env:SHOREBIRD_DOWNLOAD_TOKEN -and $dartSdkBaseUrl.StartsWith("https://")) {
     if ($Env:SHOREBIRD_DOWNLOAD_TOKEN -notmatch '^[A-Za-z0-9._~+/=-]+\z') {
-        throw "SHOREBIRD_DOWNLOAD_TOKEN is not a valid token."
+        Write-Host "SHOREBIRD_DOWNLOAD_TOKEN is not a valid token."
+        # Exit code 2, as above: shared.bat shouldn't retry.
+        exit 2
     }
     $downloadHeaders["Authorization"] = "Bearer $Env:SHOREBIRD_DOWNLOAD_TOKEN"
 }
@@ -108,7 +110,7 @@ Catch {
     # https://github.com/flutter/flutter/issues/37789
     $OriginalProgressPreference = $ProgressPreference
     $ProgressPreference = 'SilentlyContinue'
-    Invoke-WebRequest -Uri $dartSdkUrl -OutFile $dartSdkZip -Headers $downloadHeaders
+    Invoke-WebRequest -Uri $dartSdkUrl -UseBasicParsing -OutFile $dartSdkZip -Headers $downloadHeaders
     $ProgressPreference = $OriginalProgressPreference
 }
 

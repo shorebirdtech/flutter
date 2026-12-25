@@ -100,7 +100,8 @@ class Net {
       } else {
         request = await httpClient.getUrl(url);
       }
-      addShorebirdDownloadToken(request, url, _platform); // Shorebird
+      // Shorebird: upstream sends no credentials.
+      addShorebirdDownloadToken(request, url, _platform);
       response = await request.close();
     } on ArgumentError catch (error) {
       traceSpan.record(errorKind: 'ArgumentError');
