@@ -74,6 +74,8 @@ NOT_SHIPPED = {
         "engine/src/flutter/pubspec.yaml's tooling and the Fuchsia shell; apps get vector_math from pub",
     'engine/src/flutter/third_party/re2':
         'used only by tools/licenses_cpp, a host tool',
+    'engine/src/flutter/third_party/sqlite':
+        'fetched by DEPS, but no GN target depends on it, so it is in no engine binary',
     'engine/src/flutter/third_party/swiftshader':
         'software Vulkan for unit and golden tests (testonly targets)',
     'engine/src/flutter/third_party/updater':
