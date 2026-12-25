@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import '../base/common.dart';
 import '../base/io.dart';
 import '../base/net.dart';
 import '../base/platform.dart';
@@ -15,7 +16,8 @@ const kShorebirdDownloadToken = 'SHOREBIRD_DOWNLOAD_TOKEN';
 /// host that serves Flutter's artifacts, and with no other.
 ///
 /// [HttpClient] drops the header when it is redirected to another host, as
-/// some downloads are, to a signed URL.
+/// some downloads are, to a signed URL. Dart 3.12 keeps it for a subdomain of
+/// the storage host, which is ours too.
 void addShorebirdDownloadToken(HttpClientRequest request, Uri url, Platform platform) {
   final String? token = platform.environment[kShorebirdDownloadToken];
   if (token == null || token.isEmpty) {
@@ -25,6 +27,10 @@ void addShorebirdDownloadToken(HttpClientRequest request, Uri url, Platform plat
     platform.environment[kFlutterStorageBaseUrl] ?? kShorebirdStorageUrl,
   );
   if (url.isScheme('https') && url.host == storage?.host && url.port == storage?.port) {
+    // An invalid header value would be printed in full by the exception it throws.
+    if (!RegExp(r'^[A-Za-z0-9._~+/=-]+$').hasMatch(token)) {
+      throwToolExit('$kShorebirdDownloadToken is not a valid token.');
+    }
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
   }
 }

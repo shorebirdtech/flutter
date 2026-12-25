@@ -49,6 +49,23 @@ void main() {
     }
   });
 
+  test('is not sent to a storage host that is plain http', () {
+    const environment = <String, String>{
+      ...token,
+      kFlutterStorageBaseUrl: 'http://dev.example.com',
+    };
+    expect(sent('http://dev.example.com/a.zip', environment), null);
+  });
+
+  test('is refused, and not printed, when it is not a valid header value', () {
+    for (final value in <String>['secret\n', 'sec ret', 'secret"']) {
+      expect(
+        () => sent('$kShorebirdStorageUrl/a.zip', <String, String>{kShorebirdDownloadToken: value}),
+        throwsToolExit(message: RegExp(r'^SHOREBIRD_DOWNLOAD_TOKEN is not a valid token\.$')),
+      );
+    }
+  });
+
   test('is not sent when unset or empty', () {
     expect(sent('$kShorebirdStorageUrl/a.zip', <String, String>{}), null);
     expect(

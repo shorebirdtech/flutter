@@ -4,6 +4,7 @@
 
 package com.flutter.gradle
 
+import org.gradle.api.GradleException
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 import org.gradle.api.credentials.HttpHeaderCredentials
 import org.gradle.authentication.http.HttpHeaderAuthentication
@@ -22,6 +23,9 @@ object ShorebirdDownloadToken {
     ) {
         if (token.isNullOrEmpty() || repository.url.scheme != "https") {
             return
+        }
+        if (!token.matches(Regex("[A-Za-z0-9._~+/=-]+"))) {
+            throw GradleException("$ENVIRONMENT_VARIABLE is not a valid token.")
         }
         repository.credentials(HttpHeaderCredentials::class.java) {
             name = "Authorization"

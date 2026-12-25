@@ -52,6 +52,9 @@ if ($engineRealm) {
 # Invoke-WebRequest drops the header when it is redirected.
 $downloadHeaders = @{}
 if ($Env:SHOREBIRD_DOWNLOAD_TOKEN -and $dartSdkBaseUrl.StartsWith("https://")) {
+    if ($Env:SHOREBIRD_DOWNLOAD_TOKEN -notmatch '^[A-Za-z0-9._~+/=-]+\z') {
+        throw "SHOREBIRD_DOWNLOAD_TOKEN is not a valid token."
+    }
     $downloadHeaders["Authorization"] = "Bearer $Env:SHOREBIRD_DOWNLOAD_TOKEN"
 }
 

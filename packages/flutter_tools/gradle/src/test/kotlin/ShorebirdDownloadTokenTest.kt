@@ -4,6 +4,7 @@
 
 package com.flutter.gradle
 
+import org.gradle.api.GradleException
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 import org.gradle.api.credentials.HttpHeaderCredentials
 import org.gradle.authentication.Authentication
@@ -12,6 +13,8 @@ import org.gradle.testfixtures.ProjectBuilder
 import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -38,6 +41,15 @@ class ShorebirdDownloadTokenTest {
         assertEquals("Authorization", credentials.name)
         assertEquals("Bearer secret", credentials.value)
         assertIs<HttpHeaderAuthentication>(authentications(repository).single())
+    }
+
+    @Test
+    fun `refuses an invalid token without printing it`() {
+        val error =
+            assertFailsWith<GradleException> {
+                repository("https://download.shorebird.dev/download.flutter.io", "secret\n")
+            }
+        assertFalse(error.stackTraceToString().contains("secret"))
     }
 
     @Test
