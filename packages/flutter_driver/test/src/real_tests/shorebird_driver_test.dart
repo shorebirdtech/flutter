@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_driver/shorebird_driver.dart';
 import 'package:flutter_driver/src/extension/shorebird_driver_handler.dart';
+import 'package:flutter_driver/src/extension/shorebird_screen_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -34,6 +35,10 @@ void main() {
   }
 
   const tapField = <String, String>{'command': 'tap', 'finderType': 'ByType', 'type': 'TextField'};
+
+  test('an engine with no UI says so', () async {
+    await expectLater(screenText(), throwsA(isStateError));
+  });
 
   testWidgets('prints the screen as text', semanticsEnabled: false, (WidgetTester tester) async {
     await tester.pumpWidget(

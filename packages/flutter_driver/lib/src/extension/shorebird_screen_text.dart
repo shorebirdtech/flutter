@@ -7,6 +7,7 @@ import 'dart:ui' show CheckedState, Tristate;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_test/flutter_test.dart' show WidgetController;
 
 import '../common/deserialization_factory.dart';
@@ -54,16 +55,31 @@ class _ScreenTextResult extends Result {
   Map<String, dynamic> toJson() => <String, dynamic>{'text': text};
 }
 
+const _notDrawing =
+    'The app is not drawing: it is hidden, covered or in the background. Bring it to the front.';
+
 /// What's on screen, one line for each thing a screen reader would stop at,
 /// in reading order, indented under what contains it.
 ///
 /// Turns semantics on only while it reads them.
+///
+/// Throws if the app draws no frames, as when it's hidden or its window is
+/// covered: semantics are built at the end of one.
 Future<String> screenText() async {
+  // Only debug mode asserts this, and an app can run an engine with no UI.
+  if (!WidgetsBinding.instance.isRootWidgetAttached) {
+    throw StateError('This engine shows no UI: runApp has not been called.');
+  }
+  if (!SchedulerBinding.instance.framesEnabled) {
+    throw StateError(_notDrawing);
+  }
   final SemanticsHandle handle = SemanticsBinding.instance.ensureSemantics();
   try {
-    // Semantics are built at the end of a frame.
     SchedulerBinding.instance.scheduleFrame();
-    await SchedulerBinding.instance.endOfFrame;
+    await SchedulerBinding.instance.endOfFrame.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => throw StateError(_notDrawing),
+    );
     final lines = <String>[];
     for (final RenderView view in RendererBinding.instance.renderViews) {
       final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;

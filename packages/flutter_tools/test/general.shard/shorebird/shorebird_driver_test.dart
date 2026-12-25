@@ -5,22 +5,35 @@
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart';
+import 'package:flutter_tools/src/base/io.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/build_info.dart';
 import 'package:flutter_tools/src/build_system/build_system.dart';
+import 'package:flutter_tools/src/build_system/targets/common.dart';
 import 'package:flutter_tools/src/build_system/targets/dart_plugin_registrant.dart';
+import 'package:flutter_tools/src/cache.dart';
+import 'package:flutter_tools/src/commands/run.dart';
 import 'package:flutter_tools/src/convert.dart';
+import 'package:flutter_tools/src/device.dart';
 import 'package:flutter_tools/src/project.dart';
+import 'package:flutter_tools/src/resident_runner.dart';
 import 'package:flutter_tools/src/shorebird/shorebird_driver.dart';
 import 'package:flutter_tools/src/web/file_generators/main_dart.dart';
 import 'package:package_config/package_config.dart';
+import 'package:test/fake.dart';
 
 import '../../src/common.dart';
 import '../../src/context.dart';
+import '../../src/fake_process_manager.dart';
+import '../../src/test_build_system.dart';
+import '../../src/test_flutter_command_runner.dart';
+import '../resident_runner_helpers.dart';
 
 const _registerCall = 'shorebird_driver.registerShorebirdDriver();';
 
 void main() {
+  setUpAll(Cache.disableLocking);
+
   late MemoryFileSystem fileSystem;
   late File appConfig;
 
@@ -172,6 +185,87 @@ void main() {
     },
   );
 
+  testUsingContext(
+    'the native build compiles with flutter_driver',
+    () async {
+      writePackages(<String>['flutter_test']);
+      final BuildInfo info = await withShorebirdDriver(infoFor(BuildMode.debug), fileSystem);
+      final processManager = _RecordingProcessManager();
+      final environment = Environment.test(
+        fileSystem.currentDirectory,
+        artifacts: Artifacts.test(),
+        fileSystem: fileSystem,
+        logger: BufferLogger.test(),
+        processManager: processManager,
+        defines: <String, String>{
+          kBuildMode: 'debug',
+          kTargetPlatform: 'android-arm64',
+          kDartDefines: encodeDartDefines(info.dartDefines),
+        },
+      );
+      environment.buildDir.createSync(recursive: true);
+      await expectLater(const KernelSnapshot().build(environment), throwsException);
+      final List<Object> command = processManager.started!;
+      expect(command[command.indexOf('--packages') + 1], endsWith(info.packageConfigPath));
+    },
+    overrides: <Type, Generator>{
+      FileSystem: () => fileSystem,
+      ProcessManager: () => FakeProcessManager.any(),
+    },
+  );
+
+  for (final (List<String> flags, bool driver) in <(List<String>, bool)>[
+    (<String>[], true),
+    (<String>['--profile'], true),
+    (<String>['--no-driver'], false),
+    (<String>['--release'], false),
+  ]) {
+    testUsingContext(
+      'flutter run ${flags.join(' ')} has the driver: $driver',
+      () async {
+        writePackages(<String>['flutter_test']);
+        final command = RunCommand();
+        // No device, so it stops before it builds.
+        await expectLater(
+          createTestCommandRunner(command).run(<String>['run', '--no-pub', ...flags]),
+          throwsToolExit(),
+        );
+        expect(hasShorebirdDriver(await command.getBuildInfo()), driver);
+      },
+      overrides: <Type, Generator>{
+        Cache: () => Cache.test(processManager: FakeProcessManager.any()),
+        FileSystem: () => fileSystem,
+        ProcessManager: () => FakeProcessManager.any(),
+      },
+    );
+  }
+
+  testUsingContext(
+    'a hot restart keeps the driver, and sees a package added since',
+    () async {
+      writePackages(<String>['flutter_test']);
+      final BuildInfo info = await withShorebirdDriver(infoFor(BuildMode.debug), fileSystem);
+      final ResidentRunner runner = createHotRunner(
+        <FlutterDevice>[],
+        target: 'lib/main.dart',
+        debuggingOptions: DebuggingOptions.enabled(info),
+        buildSystem: TestBuildSystem.all(BuildResult(success: true)),
+      );
+      expect(shorebirdDriverPackageConfig(runner.environment), isNotNull);
+
+      writePackages(<String>['flutter_test', 'http']);
+      await runner.runSourceGenerators();
+      final PackageConfig config = await loadPackageConfig(
+        fileSystem.file(info.packageConfigPath).absolute,
+      );
+      expect(config['http'], isNotNull);
+    },
+    overrides: <Type, Generator>{
+      FileSystem: () => fileSystem,
+      ProcessManager: () => FakeProcessManager.any(),
+    },
+  );
+
   testWithoutContext("the web entry point registers the driver before the app's main", () {
     String generate({required bool driver}) => generateMainDartFile(
       'package:app/main.dart',
@@ -186,4 +280,25 @@ void main() {
     );
     expect(generate(driver: false), isNot(contains('shorebird')));
   });
+}
+
+/// Notes the command it is asked to start, and fails it.
+class _RecordingProcessManager extends Fake implements ProcessManager {
+  List<Object>? started;
+
+  @override
+  bool canRun(Object? executable, {String? workingDirectory}) => true;
+
+  @override
+  Future<Process> start(
+    List<Object> command, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+    bool includeParentEnvironment = true,
+    bool runInShell = false,
+    ProcessStartMode mode = ProcessStartMode.normal,
+  }) async {
+    started = command;
+    return FakeProcess(exitCode: 1);
+  }
 }

@@ -113,12 +113,14 @@ class _ShorebirdDriver {
   /// Waits for animations, such as a page transition, to end: a tap on a
   /// moving widget misses. An app that never goes idle is used as it is.
   Future<void> _settle() async {
+    const limit = Duration(seconds: 1);
     final waited = Stopwatch()..start();
     final SchedulerBinding scheduler = SchedulerBinding.instance;
     while (scheduler.framesEnabled &&
         (scheduler.transientCallbackCount > 0 || scheduler.hasScheduledFrame) &&
-        waited.elapsed < const Duration(seconds: 1)) {
-      await scheduler.endOfFrame;
+        waited.elapsed < limit) {
+      // Frames stop if the app is hidden meanwhile.
+      await scheduler.endOfFrame.timeout(limit - waited.elapsed, onTimeout: () {});
     }
   }
 }

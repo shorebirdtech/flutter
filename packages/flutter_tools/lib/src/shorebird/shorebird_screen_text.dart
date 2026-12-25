@@ -44,29 +44,44 @@ class ShorebirdScreenText {
     final Uri uri = vmService ?? await _findApp();
     final FlutterVmService service = await _connect(uri, logger: _logger);
     try {
-      final String isolateId = await _driverIsolate(service);
-      final Map<String, Object?>? result = await service.invokeFlutterExtensionRpcRaw(
-        _kDriverExtension,
-        isolateId: isolateId,
-        args: <String, String>{'command': 'get_screen_text'},
-      );
-      return switch (result) {
-        {'isError': false, 'response': {'text': final String text}} => text,
-        {'response': final Object error} => throwToolExit('Could not read the screen: $error'),
-        _ => throwToolExit('The app went away before it answered.'),
-      };
+      Object? error;
+      for (final String isolateId in await _driverIsolates(service)) {
+        final Map<String, Object?>? result = await service
+            .invokeFlutterExtensionRpcRaw(
+              _kDriverExtension,
+              isolateId: isolateId,
+              args: <String, String>{'command': 'get_screen_text'},
+            )
+            .timeout(
+              const Duration(seconds: 15),
+              onTimeout: () => throwToolExit(
+                'The app did not answer in 15 seconds. It may be stopped at a breakpoint.',
+              ),
+            );
+        if (result case {'isError': false, 'response': {'text': final String text}}) {
+          return text;
+        }
+        // Perhaps an engine with no UI, which an app can run beside the one with.
+        error ??= result?['response'];
+      }
+      throwToolExit('Could not read the screen: ${error ?? 'the app went away.'}');
     } finally {
       await service.dispose();
     }
   }
 
-  Future<String> _driverIsolate(FlutterVmService service) async {
+  /// The isolates with the driver. [FlutterVmService.findExtensionIsolate] finds
+  /// only the first, and waits forever when there is none.
+  Future<List<String>> _driverIsolates(FlutterVmService service) async {
     final vm_service.VM vm = await service.service.getVM();
-    for (final vm_service.IsolateRef ref in vm.isolates ?? <vm_service.IsolateRef>[]) {
-      final vm_service.Isolate? isolate = await service.getIsolateOrNull(ref.id!);
-      if (isolate?.extensionRPCs?.contains(_kDriverExtension) ?? false) {
-        return ref.id!;
-      }
+    final found = <String>[
+      for (final vm_service.IsolateRef ref in vm.isolates ?? <vm_service.IsolateRef>[])
+        if ((await service.getIsolateOrNull(ref.id!))?.extensionRPCs?.contains(_kDriverExtension) ??
+            false)
+          ref.id!,
+    ];
+    if (found.isNotEmpty) {
+      return found;
     }
     throwToolExit(
       'The app was started without Flutter Driver. Start it with "flutter run", in debug or '

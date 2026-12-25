@@ -106,6 +106,18 @@ void main() {
     expect(connected, isEmpty);
   });
 
+  testWithoutContext('skips an engine that has no UI', () async {
+    final service = _FakeVmService(headless: 1, isolates: 2);
+    final apps = <String, List<String>>{
+      '/app': <String>['ws://ours'],
+    };
+    expect(await reader(apps, service: service).read(), 'button "Add"');
+    await expectLater(
+      reader(apps, service: _FakeVmService(headless: 1)).read(),
+      throwsToolExit(message: 'Could not read the screen: no UI'),
+    );
+  });
+
   testWithoutContext('says how to get the driver when the app has none', () async {
     final service = _FakeVmService(extensions: <String>[]);
     await expectLater(
@@ -119,13 +131,21 @@ void main() {
 }
 
 class _FakeVmService extends Fake implements FlutterVmService {
-  _FakeVmService({this.extensions = const <String>['ext.flutter.driver']});
+  _FakeVmService({
+    this.extensions = const <String>['ext.flutter.driver'],
+    this.headless = 0,
+    this.isolates = 1,
+  });
+
+  /// How many isolates there are, and how many of the first have no UI.
+  final int isolates;
+  final int headless;
 
   final List<String> extensions;
   bool disposed = false;
 
   @override
-  late final vm_service.VmService service = _FakeRawService();
+  late final vm_service.VmService service = _FakeRawService(isolates);
 
   @override
   Future<vm_service.Isolate?> getIsolateOrNull(String isolateId) async =>
@@ -139,6 +159,9 @@ class _FakeVmService extends Fake implements FlutterVmService {
   }) async {
     expect(method, 'ext.flutter.driver');
     expect(args, <String, String>{'command': 'get_screen_text'});
+    if (int.parse(isolateId!.split('/').last) < headless) {
+      return <String, Object?>{'isError': true, 'response': 'no UI'};
+    }
     return <String, Object?>{
       'isError': false,
       'response': <String, Object?>{'text': 'button "Add"'},
@@ -150,7 +173,14 @@ class _FakeVmService extends Fake implements FlutterVmService {
 }
 
 class _FakeRawService extends Fake implements vm_service.VmService {
+  _FakeRawService(this.isolates);
+
+  final int isolates;
+
   @override
-  Future<vm_service.VM> getVM() async =>
-      vm_service.VM(isolates: <vm_service.IsolateRef>[vm_service.IsolateRef(id: 'isolates/1')]);
+  Future<vm_service.VM> getVM() async => vm_service.VM(
+    isolates: <vm_service.IsolateRef>[
+      for (var i = 0; i < isolates; i++) vm_service.IsolateRef(id: 'isolates/$i'),
+    ],
+  );
 }

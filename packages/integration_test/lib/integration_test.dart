@@ -16,6 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+// ignore: implementation_imports
+import 'package:flutter_driver/src/extension/shorebird_driver_handler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vm_service/vm_service.dart' as vm;
 
@@ -220,7 +222,11 @@ https://docs.flutter.dev/testing/integration-tests
       registerWebServiceExtension(callback);
     }
 
-    registerServiceExtension(name: 'driver', callback: callback);
+    // Shorebird: `flutter run` may have registered the extension already, and
+    // registering it twice throws. Upstream always registers it here.
+    if (!shorebirdDriverHandler.takeOver(callback)) {
+      registerServiceExtension(name: 'driver', callback: callback);
+    }
   }
 
   @override
