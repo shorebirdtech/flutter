@@ -26,6 +26,7 @@ import '../run_cold.dart';
 import '../run_hot.dart';
 import '../runner/flutter_command.dart';
 import '../runner/flutter_command_runner.dart';
+import '../shorebird/shorebird_driver.dart';
 import '../tracing.dart';
 import '../web/compile.dart';
 import '../web/devfs_config.dart';
@@ -394,6 +395,15 @@ class RunCommand extends RunCommandBase {
             'measure the startup time and the app restart time, write the '
             'results out to "refresh_benchmark.json", and exit. This flag is '
             'intended for use in generating automated flutter benchmarks.',
+      )
+      // Shorebird: upstream has no such flag; an app calls
+      // enableFlutterDriverExtension() itself.
+      ..addFlag(
+        kShorebirdDriverFlag,
+        defaultsTo: true,
+        help:
+            'Let tools and agents tap, type in and read the running app through '
+            'Flutter Driver, with no change to the app. Debug and profile mode only.',
       );
   }
 
@@ -430,6 +440,26 @@ class RunCommand extends RunCommandBase {
 
   @override
   bool get startPausedDefault => false;
+
+  // Shorebird: turns Flutter Driver on in the app this builds.
+  @override
+  Future<BuildInfo> getBuildInfo({
+    BuildMode? forcedBuildMode,
+    File? forcedTargetFile,
+    bool? forcedUseLocalCanvasKit,
+    bool? forcedWebEnableHotReload,
+  }) async {
+    final BuildInfo buildInfo = await super.getBuildInfo(
+      forcedBuildMode: forcedBuildMode,
+      forcedTargetFile: forcedTargetFile,
+      forcedUseLocalCanvasKit: forcedUseLocalCanvasKit,
+      forcedWebEnableHotReload: forcedWebEnableHotReload,
+    );
+    if (!boolArg(kShorebirdDriverFlag) || runningWithPrebuiltApplication) {
+      return buildInfo;
+    }
+    return withShorebirdDriver(buildInfo, globals.fs);
+  }
 
   @override
   Future<String?> get usagePath async {

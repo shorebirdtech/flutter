@@ -9,6 +9,8 @@ String generateMainDartFile(
   String appEntrypoint, {
   required String pluginRegistrantEntrypoint,
   LanguageVersion? languageVersion,
+  // Shorebird: also register Flutter Driver, before the app's main.
+  bool shorebirdDriver = false,
 }) {
   return <String>[
     if (languageVersion != null) '// @dart=${languageVersion.major}.${languageVersion.minor}',
@@ -24,6 +26,8 @@ String generateMainDartFile(
     '',
     "import '$appEntrypoint' as entrypoint;",
     "import '$pluginRegistrantEntrypoint' as pluginRegistrant;",
+    if (shorebirdDriver)
+      "import 'package:flutter_driver/shorebird_driver.dart' as shorebird_driver;",
     '',
     'typedef _UnaryFunction = dynamic Function(List<String> args);',
     'typedef _NullaryFunction = dynamic Function();',
@@ -31,6 +35,7 @@ String generateMainDartFile(
     'Future<void> main() async {',
     '  await ui_web.bootstrapEngine(',
     '    runApp: () {',
+    if (shorebirdDriver) '      shorebird_driver.registerShorebirdDriver();',
     '      if (entrypoint.main is _UnaryFunction) {',
     '        return (entrypoint.main as _UnaryFunction)(<String>[]);',
     '      }',
