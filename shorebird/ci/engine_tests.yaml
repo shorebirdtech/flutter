@@ -77,9 +77,10 @@ skip:
       dart_host_packages: [flutter/ci]
       why: >-
         flutter/ci's format_test needs git history our depth-1 checkout
-        doesn't have (run 51944790775).
-        Engine dev tools the fork doesn't change; release runs leave them
-        out too.
+        doesn't have (run 51944790775). Skipping the package also drops its
+        create_updated_flutter_deps_test, which passes: it checks that
+        supports_dart2wasm.js matches the Dart SDK. Release runs leave the
+        package out too.
   linux_unopt/ci/host_debug_unopt:
     pylint: >-
       Lints the engine's Python build scripts with pylint-2.7, which LUCI's
