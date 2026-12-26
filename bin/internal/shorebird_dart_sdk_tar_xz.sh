@@ -43,7 +43,8 @@ fail() {
 }
 
 # Check for the file too: curl 8.14.1 (macOS's) exits 0 on an HTTP error when
-# given both --fail and --retry.
+# given both --fail and --retry. An interrupted run may have left one.
+rm -f -- "$ARCHIVE"
 curl --config - --retry 3 --fail --location --output "$ARCHIVE" "$URL" 2>&1 && [ -f "$ARCHIVE" ] ||
   fail "Couldn't download a Dart SDK .tar.xz for this engine."
 "$FLUTTER_ROOT/bin/internal/shorebird_check_sha256.sh" "$ARCHIVE" "$STORAGE_PATH" ||

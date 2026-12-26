@@ -162,6 +162,9 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     verbose_curl="" # It prints the header.
     download_token_fail="--fail" # Or a 401's body is saved as the zip.
     download_token_config="header = \"Authorization: Bearer $SHOREBIRD_DOWNLOAD_TOKEN\""
+    # A zip an interrupted run left would hide a refused token: the check below
+    # is for the file.
+    rm -f -- "$DART_SDK_ZIP"
   fi
 
   # Shorebird: try the .tar.xz published beside the zip first (about 100 MB
