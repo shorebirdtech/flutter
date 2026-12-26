@@ -73,6 +73,7 @@ void main() {
         command: [
           'git',
           'for-each-ref',
+          '--sort=version:refname',
           '--contains',
           headRef,
           '--format',
@@ -1711,6 +1712,7 @@ void main() {
         command: <String>[
           'git',
           'for-each-ref',
+          '--sort=version:refname',
           '--contains',
           'HEAD',
           '--format',
@@ -1743,6 +1745,7 @@ void main() {
         command: <String>[
           'git',
           'for-each-ref',
+          '--sort=version:refname',
           '--contains',
           'HEAD',
           '--format',
@@ -1803,6 +1806,16 @@ void main() {
       '3.47.9',
     ),
     (
+      'an LTS branch is cut from the side branch',
+      'origin/flutter_release/3.47.9-lts.0\norigin/flutter_release/3.47.9-sb.1',
+      '3.47.9-sb.1',
+    ),
+    (
+      'a later LTS branch is cut from an earlier one',
+      'origin/flutter_release/3.47.9-lts.9\norigin/flutter_release/3.47.9-lts.10',
+      '3.47.9-lts.9',
+    ),
+    (
       'an rc and the side branch hold HEAD',
       'origin/flutter_release/3.47.9-rc1\norigin/flutter_release/3.47.9-sb.1',
       '3.47.9-sb.1',
@@ -1818,6 +1831,7 @@ void main() {
           command: const <String>[
             'git',
             'for-each-ref',
+            '--sort=version:refname',
             '--contains',
             'HEAD',
             '--format',
@@ -1853,6 +1867,7 @@ void main() {
           command: <String>[
             'git',
             'for-each-ref',
+            '--sort=version:refname',
             '--contains',
             'HEAD',
             '--format',
@@ -2234,6 +2249,7 @@ void main() {
             command: <String>[
               'git',
               'for-each-ref',
+              '--sort=version:refname',
               '--contains',
               'REVISION_A',
               '--format',

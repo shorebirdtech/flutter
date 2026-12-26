@@ -1151,6 +1151,7 @@ class GitTagVersion {
     final String shorebirdFlutterReleases = git
         .runSync([
           'for-each-ref',
+          '--sort=version:refname',
           '--contains',
           gitRef,
           '--format',
@@ -1160,14 +1161,18 @@ class GitTagVersion {
         .stdout
         .trim();
     // A stable branch, X.Y.Z, or a side version, X.Y.Z-sb.N or X.Y.Z-lts.N
-    // (X.Y.Z with fixes picked onto it), reported as its own name. X.Y.Z wins
-    // when both hold HEAD. rc branches fall through.
+    // (X.Y.Z with fixes picked onto it), reported as its own name. A branch
+    // also holds the commits it was cut from, so when several hold HEAD the
+    // base wins: X.Y.Z, then the lowest -sb.N, then the lowest -lts.N. rc
+    // branches fall through.
     final List<String> releaseBranches = LineSplitter.split(shorebirdFlutterReleases)
         .map((e) => e.replaceFirst('origin/flutter_release/', ''))
         .toList();
+    final Iterable<String> sideBranches = releaseBranches.where(_sideVersionPattern.hasMatch);
     final String? shorebirdFlutterVersion =
         releaseBranches.where(_stableVersionPattern.hasMatch).firstOrNull ??
-        releaseBranches.where(_sideVersionPattern.hasMatch).firstOrNull;
+        sideBranches.where((name) => name.contains('-sb.')).firstOrNull ??
+        sideBranches.firstOrNull;
     if (shorebirdFlutterVersion != null) {
       return parse(shorebirdFlutterVersion);
     }
