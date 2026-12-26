@@ -22,6 +22,7 @@ import '../base/version.dart';
 import '../build_info.dart';
 import '../macos/swift_package_manager.dart';
 import '../plugins.dart';
+import '../shorebird/shorebird_download_token.dart';
 import '../xcode_project.dart';
 
 final _settingExpr = RegExp(r'(\w+)\s*=\s*(.*)$');
@@ -179,6 +180,13 @@ class XcodeProjectInterpreter {
   /// to run outside the x86 Rosetta translation, which may cause crashes.
   List<String> xcrunCommand() {
     final xcrunCommand = <String>[];
+    // Shorebird: upstream passes its environment on unchanged. Xcode writes a
+    // scheme pre-action's whole environment (the app template has one) to its
+    // build log in DerivedData, and to the output unless -quiet, so drop the
+    // token. flutter downloads what it needs before xcodebuild runs.
+    if (_platform.environment[kShorebirdDownloadToken]?.isNotEmpty ?? false) {
+      xcrunCommand.addAll(<String>['/usr/bin/env', '-u', kShorebirdDownloadToken]);
+    }
     if (_operatingSystemUtils.hostPlatform == HostPlatform.darwin_arm64) {
       // Force Xcode commands to run outside Rosetta.
       xcrunCommand.addAll(<String>['/usr/bin/arch', '-arm64e']);
