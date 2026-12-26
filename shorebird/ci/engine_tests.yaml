@@ -72,6 +72,14 @@ release:
   linux_unopt/ci/android_debug_test: {}
 
 skip:
+  linux_host_engine_test/ci/host_release_test:
+    Host Tests for host_release:
+      dart_host_packages: [flutter/ci]
+      why: >-
+        flutter/ci's format_test needs git history our depth-1 checkout
+        doesn't have (run 51944790775).
+        Engine dev tools the fork doesn't change; release runs leave them
+        out too.
   linux_unopt/ci/host_debug_unopt:
     pylint: >-
       Lints the engine's Python build scripts with pylint-2.7, which LUCI's
