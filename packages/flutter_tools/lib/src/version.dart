@@ -1159,9 +1159,9 @@ class GitTagVersion {
         ], workingDirectory: workingDirectory)
         .stdout
         .trim();
-    // A stable branch, X.Y.Z, or a side version, X.Y.Z-sb.N (X.Y.Z with
-    // fixes picked onto it), reported as its own name. X.Y.Z wins when both
-    // hold HEAD. rc branches fall through.
+    // A stable branch, X.Y.Z, or a side version, X.Y.Z-sb.N or X.Y.Z-lts.N
+    // (X.Y.Z with fixes picked onto it), reported as its own name. X.Y.Z wins
+    // when both hold HEAD. rc branches fall through.
     final List<String> releaseBranches = LineSplitter.split(shorebirdFlutterReleases)
         .map((e) => e.replaceFirst('origin/flutter_release/', ''))
         .toList();
@@ -1223,9 +1223,9 @@ class GitTagVersion {
   /// return '1.2.3-4.5.pre-6-gabc123').
   static final _stableVersionPattern = RegExp(r'^\d+\.\d+\.\d+$');
 
-  /// A Shorebird side version, X.Y.Z-sb.N: release X.Y.Z with fixes picked
-  /// onto it, on branch flutter_release/X.Y.Z-sb.N.
-  static final _sideVersionPattern = RegExp(r'^(\d+)\.(\d+)\.(\d+)-sb\.\d+$');
+  /// A Shorebird side version, X.Y.Z-sb.N or X.Y.Z-lts.N: release X.Y.Z with
+  /// fixes picked onto it, on the flutter_release/ branch of that name.
+  static final _sideVersionPattern = RegExp(r'^(\d+)\.(\d+)\.(\d+)-(?:sb|lts)\.\d+$');
 
   static GitTagVersion parseVersion(String version) {
     final Match? side = _sideVersionPattern.firstMatch(version.trim());
