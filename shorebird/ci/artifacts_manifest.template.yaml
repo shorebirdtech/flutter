@@ -4,7 +4,10 @@
 # The $engine placeholder is kept as-is for Shorebird's artifact proxy
 
 flutter_engine_revision: {{flutter_engine_revision}}
-storage_bucket: download.shorebird.dev
+# An LTS build: published to the private bucket, and downloaded only with a
+# token for this line (_build_engine shard_runner/lib/manifest.dart).
+access_line: 3.44-lts
+storage_bucket: shorebird-download-private
 artifact_overrides:
   # Android release artifacts
   - flutter_infra_release/flutter/$engine/android-arm64-release/artifacts.zip
