@@ -180,9 +180,10 @@ class XcodeProjectInterpreter {
   /// to run outside the x86 Rosetta translation, which may cause crashes.
   List<String> xcrunCommand() {
     final xcrunCommand = <String>[];
-    // Shorebird: upstream passes its environment on unchanged. xcodebuild prints
-    // a build script's whole environment with -v, and keeps it in its own logs,
-    // so drop the token. flutter downloads what it needs before xcodebuild runs.
+    // Shorebird: upstream passes its environment on unchanged. Xcode writes a
+    // scheme pre-action's whole environment (the app template has one) to its
+    // build log in DerivedData, and to the output unless -quiet, so drop the
+    // token. flutter downloads what it needs before xcodebuild runs.
     if (_platform.environment[kShorebirdDownloadToken]?.isNotEmpty ?? false) {
       xcrunCommand.addAll(<String>['/usr/bin/env', '-u', kShorebirdDownloadToken]);
     }
