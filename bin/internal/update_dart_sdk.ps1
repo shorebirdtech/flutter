@@ -47,6 +47,19 @@ if ($engineRealm) {
     $dartSdkBaseUrl = "$dartSdkBaseUrl/$engineRealm"
 }
 
+# Shorebird: send SHOREBIRD_DOWNLOAD_TOKEN, when set, to the storage host.
+# Upstream sends no credentials.
+# Invoke-WebRequest drops the header when it is redirected.
+$downloadHeaders = @{}
+if ($Env:SHOREBIRD_DOWNLOAD_TOKEN -and $dartSdkBaseUrl.StartsWith("https://")) {
+    if ($Env:SHOREBIRD_DOWNLOAD_TOKEN -notmatch '^[A-Za-z0-9._~+/=-]+\z') {
+        Write-Host "SHOREBIRD_DOWNLOAD_TOKEN is not a valid token."
+        # Exit code 2, as above: shared.bat shouldn't retry.
+        exit 2
+    }
+    $downloadHeaders["Authorization"] = "Bearer $Env:SHOREBIRD_DOWNLOAD_TOKEN"
+}
+
 # It's important to use the native Dart SDK as the default target architecture
 # for Flutter Windows builds depend on the Dart executable's architecture.
 # FLUTTER_HOST_ARCH can be set as an override to force download for the specified architecture.
@@ -61,7 +74,7 @@ if ($env:FLUTTER_HOST_ARCH -eq "arm64") {
 } elseif ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
     $dartSdkArm64Url = "$dartSdkBaseUrl/flutter_infra_release/flutter/$engineVersion/$dartZipNameArm64"
     Try {
-        Invoke-WebRequest -Uri $dartSdkArm64Url -UseBasicParsing -Method Head | Out-Null
+        Invoke-WebRequest -Uri $dartSdkArm64Url -UseBasicParsing -Method Head -Headers $downloadHeaders | Out-Null
         $dartZipName = $dartZipNameArm64
     }
     Catch {
@@ -79,11 +92,11 @@ $dartSdkZip = "$cachePath\$dartZipName"
 
 # Shorebird: try the .tar.xz published beside the zip first (about 100 MB
 # smaller). Without one (older engines), or on any failure, fall through to
-# upstream's zip download below, unchanged and not re-indented, which runs up
+# upstream's zip download below, not re-indented, which runs up
 # to "end of the zip fallback". Upstream publishes only the zip.
 $shorebirdTarXz = $false
 Try {
-    & "$flutterRoot\bin\internal\shorebird_dart_sdk_tar_xz.ps1" ($dartSdkUrl -replace '\.zip$', '.tar.xz') ("flutter_infra_release/flutter/$engineVersion/$dartZipName" -replace '\.zip$', '.tar.xz') $dartSdkPathTemp
+    & "$flutterRoot\bin\internal\shorebird_dart_sdk_tar_xz.ps1" ($dartSdkUrl -replace '\.zip$', '.tar.xz') ("flutter_infra_release/flutter/$engineVersion/$dartZipName" -replace '\.zip$', '.tar.xz') $dartSdkPathTemp $downloadHeaders
     $shorebirdTarXz = $true
 }
 Catch {
@@ -98,6 +111,10 @@ Catch {
 }
 if (-not $shorebirdTarXz) {
 Try {
+    # Shorebird: not every Windows we support has a BITS that can send a header.
+    if ($downloadHeaders.Count -gt 0) {
+        throw "BITS can't send the download token."
+    }
     Import-Module BitsTransfer
     $ProgressPreference = 'SilentlyContinue'
     Start-BitsTransfer -Source $dartSdkUrl -Destination $dartSdkZip -ErrorAction Stop
@@ -110,7 +127,7 @@ Catch {
     # https://github.com/flutter/flutter/issues/37789
     $OriginalProgressPreference = $ProgressPreference
     $ProgressPreference = 'SilentlyContinue'
-    Invoke-WebRequest -Uri $dartSdkUrl -OutFile $dartSdkZip
+    Invoke-WebRequest -Uri $dartSdkUrl -UseBasicParsing -OutFile $dartSdkZip -Headers $downloadHeaders
     $ProgressPreference = $OriginalProgressPreference
 }
 

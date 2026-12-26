@@ -22,15 +22,16 @@ import 'package:shorebird_build_trace/shorebird_build_trace.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
 import '../base/platform.dart';
-import '../cache.dart' show kShorebirdStorageUrl;
 import 'network_trace_span.dart';
+import 'shorebird_download_token.dart';
 
 /// One artifact download, retries included, recorded as a
 /// [TraceCategory.download] span when [TraceEnvironment.downloadTraceFile]
 /// is set. Every method is a no-op otherwise, and [open] then makes
-/// exactly the request upstream makes, so untraced runs behave as before.
+/// exactly the request upstream makes (plus the download token, when
+/// one is set), so untraced runs behave as before.
 class ArtifactDownloadTrace {
-  ArtifactDownloadTrace._(this._url, this._file) : _start = DateTime.now();
+  ArtifactDownloadTrace._(this._url, this._platform, this._file) : _start = DateTime.now();
 
   /// Runs [body] (every attempt at downloading [url]) and records its span
   /// once it ends, whether it succeeded or threw.
@@ -40,7 +41,7 @@ class ArtifactDownloadTrace {
     required FileSystem fileSystem,
     required Future<void> Function(ArtifactDownloadTrace trace) body,
   }) async {
-    final trace = ArtifactDownloadTrace._(url, _traceFile(platform, fileSystem));
+    final trace = ArtifactDownloadTrace._(url, platform, _traceFile(platform, fileSystem));
     try {
       await body(trace);
     } on Object catch (error) {
@@ -52,6 +53,7 @@ class ArtifactDownloadTrace {
   }
 
   final Uri _url;
+  final Platform _platform;
   final File? _file;
   final DateTime _start;
 
@@ -70,11 +72,13 @@ class ArtifactDownloadTrace {
   /// When tracing, it follows redirects itself, as [HttpClient] would (up
   /// to [HttpClientRequest.maxRedirects]), so the redirect is its own
   /// number rather than part of the time to first byte: dart:io reports
-  /// no per-hop timing when it follows them.
+  /// no per-hop timing when it follows them. Each hop decides afresh whether
+  /// its host is sent the download token.
   Future<HttpClientResponse> open(HttpClient client, Uri url) async {
     _attempts += 1;
     if (_file == null) {
       final HttpClientRequest request = await client.getUrl(url);
+      addShorebirdDownloadToken(request, url, _platform);
       return request.close();
     }
     _bytes = 0;
@@ -90,6 +94,7 @@ class ArtifactDownloadTrace {
     for (var hop = 0; ; hop++) {
       final hopStart = DateTime.now();
       final HttpClientRequest request = await client.getUrl(current);
+      addShorebirdDownloadToken(request, current, _platform);
       request.followRedirects = false;
       final HttpClientResponse response = await request.close();
       final String? location = response.headers.value(HttpHeaders.locationHeader);
@@ -199,10 +204,7 @@ File? _traceFile(Platform platform, FileSystem fileSystem) {
 /// The host artifacts are fetched from, for a cache hit's span: what
 /// Cache.storageBaseUrl resolves to, read without its validation and
 /// warning, which a cache hit must not trigger.
-String _storageHost(Platform platform) {
-  final String? override = platform.environment['FLUTTER_STORAGE_BASE_URL'];
-  return Uri.tryParse(override ?? kShorebirdStorageUrl)?.host ?? '';
-}
+String _storageHost(Platform platform) => shorebirdStorageUri(platform)?.host ?? '';
 
 /// Merges one span into [file]. A trace that can't be written is dropped:
 /// tracing never fails a download.

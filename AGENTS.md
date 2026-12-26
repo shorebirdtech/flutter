@@ -2,7 +2,8 @@
 
 This repo is `shorebirdtech/flutter`, a fork of `flutter/flutter` that is
 rebased onto upstream regularly. Its default branch is `shorebird/dev`; branch
-from it and target PRs at it. Building the engine: `shorebird/docs/BUILDING.md`.
+from it and target PRs at it. Changes land on `shorebird/dev` first, then are
+cherry-picked to a release line. Building the engine: `shorebird/docs/BUILDING.md`.
 
 Upstream's guides apply to the whole repo, Shorebird files included:
 `CONTRIBUTING.md`, `docs/`, the `GEMINI.md` files, `.gemini/styleguide.md`,
