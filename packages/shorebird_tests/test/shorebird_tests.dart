@@ -329,6 +329,16 @@ $flavors
 ''');
   }
 
+  Future<void> runFlutterPrecacheAndroid() async {
+    final result = await _runFlutterCommand(
+      ['precache', '--android'],
+      workingDirectory: this,
+    );
+    if (result.exitCode != 0) {
+      throw Exception('Failed to run `flutter precache`: ${result.stderr}');
+    }
+  }
+
   Future<void> runFlutterBuildApk({
     String? flavor,
     Map<String, String>? environment,

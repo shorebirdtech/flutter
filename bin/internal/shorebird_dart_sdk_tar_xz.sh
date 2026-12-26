@@ -8,6 +8,10 @@
 #
 # Usage: bash shorebird_dart_sdk_tar_xz.sh <url> <storage path> <dest dir>
 #
+# Reads a curl config from stdin, empty or holding the download token's header:
+# update_dart_sdk.sh decides when it is sent. Not an argument, which any user of
+# the machine could list.
+#
 # Fails, leaving <dest dir> empty, when this host's tar can't read xz, the
 # engine has no .tar.xz (engines built before it, or upstream's), or the
 # download, its pinned sha256 or the extraction fails: the caller then
@@ -38,8 +42,10 @@ fail() {
   exit 1
 }
 
-curl --retry 3 --fail --location --output "$ARCHIVE" "$URL" 2>&1 ||
-  fail "No Dart SDK .tar.xz for this engine."
+# Check for the file too: curl 8.14.1 (macOS's) exits 0 on an HTTP error when
+# given both --fail and --retry.
+curl --config - --retry 3 --fail --location --output "$ARCHIVE" "$URL" 2>&1 && [ -f "$ARCHIVE" ] ||
+  fail "Couldn't download a Dart SDK .tar.xz for this engine."
 "$FLUTTER_ROOT/bin/internal/shorebird_check_sha256.sh" "$ARCHIVE" "$STORAGE_PATH" ||
   fail "The Dart SDK .tar.xz didn't match its pinned sha256."
 tar -xJf "$ARCHIVE" -C "$DEST" || fail "Couldn't extract the Dart SDK .tar.xz."

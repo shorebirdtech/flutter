@@ -146,13 +146,37 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     verbose_curl="--verbose"
   fi
 
+  # Shorebird: send SHOREBIRD_DOWNLOAD_TOKEN, when set, to the storage host.
+  # Upstream sends no credentials. curl reads the header from stdin so that the
+  # token isn't in its arguments, which any user of the machine can list, and
+  # drops it when redirected to another host. (Not a here-string: bash 3.2 puts
+  # those in a temporary file.)
+  download_token_config=""
+  download_token_fail=""
+  if [[ -n "$SHOREBIRD_DOWNLOAD_TOKEN" && "$DART_SDK_BASE_URL" == https://* ]]; then
+    download_token_pattern='^[A-Za-z0-9._~+/=-]+$'
+    if [[ ! "$SHOREBIRD_DOWNLOAD_TOKEN" =~ $download_token_pattern ]]; then
+      >&2 echo "SHOREBIRD_DOWNLOAD_TOKEN is not a valid token."
+      exit 1
+    fi
+    verbose_curl="" # It prints the header.
+    download_token_fail="--fail" # Or a 401's body is saved as the zip.
+    download_token_config="header = \"Authorization: Bearer $SHOREBIRD_DOWNLOAD_TOKEN\""
+  fi
+
   # Shorebird: try the .tar.xz published beside the zip first (about 100 MB
   # smaller). Without one (older engines), or on any failure, fall through to
-  # upstream's zip download below, unchanged and not re-indented, which runs
+  # upstream's zip download below, not re-indented, which runs
   # up to "end of the zip fallback". Upstream publishes only the zip.
-  if ! bash "$FLUTTER_ROOT/bin/internal/shorebird_dart_sdk_tar_xz.sh" "${DART_SDK_URL%.zip}.tar.xz" "flutter_infra_release/flutter/$ENGINE_VERSION/${DART_ZIP_NAME%.zip}.tar.xz" "$DART_SDK_PATH_TEMP"; then
-  curl ${verbose_curl} --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 || {
+  if ! printf '%s\n' "$download_token_config" | bash "$FLUTTER_ROOT/bin/internal/shorebird_dart_sdk_tar_xz.sh" "${DART_SDK_URL%.zip}.tar.xz" "flutter_infra_release/flutter/$ENGINE_VERSION/${DART_ZIP_NAME%.zip}.tar.xz" "$DART_SDK_PATH_TEMP"; then
+  printf '%s\n' "$download_token_config" | curl --config - ${verbose_curl} ${download_token_fail} --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 && [[ -z "$download_token_config" || -f "$DART_SDK_ZIP" ]] || {
     curlExitCode=$?
+    # Shorebird: check for the file, as curl 8.14.1 (macOS's) exits 0 on an HTTP
+    # error when given both --fail and --retry.
+    if [[ -n "$download_token_config" && ! -f "$DART_SDK_ZIP" ]]; then
+      >&2 echo "Failed to download the Dart SDK with SHOREBIRD_DOWNLOAD_TOKEN from: $DART_SDK_URL"
+      >&2 echo "If the error above is 401 or 403, the token has expired or has no access to this version."
+    fi
     # Handle range errors specially: retry again with disabled ranges (`--continue-at -` argument)
     # When this could happen:
     # - missing support of ranges in proxy servers
@@ -165,7 +189,7 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     if [ "$curlExitCode" -ne 33 ]; then
       exit "$curlExitCode"
     fi
-    curl ${verbose_curl} --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1
+    printf '%s\n' "$download_token_config" | curl --config - ${verbose_curl} ${download_token_fail} --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1
   } || {
     >&2 echo
     >&2 echo "Failed to retrieve the Dart SDK from: $DART_SDK_URL"

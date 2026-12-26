@@ -121,6 +121,8 @@ class FlutterPlugin : Plugin<Project> {
         rootProject.allprojects {
             repositories.maven {
                 url = uri(repository!!)
+                // Shorebird: upstream's repository takes no credentials.
+                ShorebirdDownloadToken.addTo(this)
             }
         }
 
