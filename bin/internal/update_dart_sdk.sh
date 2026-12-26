@@ -167,12 +167,17 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     rm -f -- "$DART_SDK_ZIP"
   fi
 
+  # Shorebird: each curl for the zip below writes its HTTP status here, for the
+  # 401/403 check after them. Upstream doesn't look at the status. (Its progress
+  # and errors, on stderr, still go to stdout.)
+  download_status_file="$DART_SDK_PATH_TEMP/http_status"
+
   # Shorebird: try the .tar.xz published beside the zip first (about 100 MB
   # smaller). Without one (older engines), or on any failure, fall through to
   # upstream's zip download below, not re-indented, which runs
   # up to "end of the zip fallback". Upstream publishes only the zip.
   if ! printf '%s\n' "$download_token_config" | bash "$FLUTTER_ROOT/bin/internal/shorebird_dart_sdk_tar_xz.sh" "${DART_SDK_URL%.zip}.tar.xz" "flutter_infra_release/flutter/$ENGINE_VERSION/${DART_ZIP_NAME%.zip}.tar.xz" "$DART_SDK_PATH_TEMP"; then
-  printf '%s\n' "$download_token_config" | curl --config - ${verbose_curl} ${download_token_fail} --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 && [[ -z "$download_token_config" || -f "$DART_SDK_ZIP" ]] || {
+  printf '%s\n' "$download_token_config" | curl --config - ${verbose_curl} ${download_token_fail} --write-out '%{http_code}' --retry 3 --continue-at - --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 >"$download_status_file" && [[ -z "$download_token_config" || -f "$DART_SDK_ZIP" ]] || {
     curlExitCode=$?
     # Shorebird: check for the file, as curl 8.14.1 (macOS's) exits 0 on an HTTP
     # error when given both --fail and --retry.
@@ -192,7 +197,7 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     if [ "$curlExitCode" -ne 33 ]; then
       exit "$curlExitCode"
     fi
-    printf '%s\n' "$download_token_config" | curl --config - ${verbose_curl} ${download_token_fail} --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1
+    printf '%s\n' "$download_token_config" | curl --config - ${verbose_curl} ${download_token_fail} --write-out '%{http_code}' --retry 3 --location --output "$DART_SDK_ZIP" "$DART_SDK_URL" 2>&1 >"$download_status_file"
   } || {
     >&2 echo
     >&2 echo "Failed to retrieve the Dart SDK from: $DART_SDK_URL"
@@ -203,6 +208,21 @@ if [ ! -f "$ENGINE_STAMP" ] || [ "$ENGINE_VERSION" != "$(< "$ENGINE_STAMP")" ]; 
     rm -rf -- "$DART_SDK_PATH_TEMP"
     exit 1
   }
+  # Shorebird: without a token curl runs without --fail, as upstream's does, so
+  # a refusal's error page was saved as the zip. Say what was refused; upstream
+  # goes on to call the zip corrupt.
+  download_status="$(< "$download_status_file")"
+  if [[ -z "$SHOREBIRD_DOWNLOAD_TOKEN" && ( "$download_status" == 401 || "$download_status" == 403 ) ]]; then
+    >&2 echo
+    >&2 echo "The server refused the Dart SDK download (HTTP $download_status): $DART_SDK_URL"
+    >&2 echo "Some versions of Flutter need a signed-in Shorebird account with access to them."
+    >&2 echo "For one of those, update the Shorebird CLI, run \"shorebird login\", and try again with \"shorebird\"."
+    >&2 echo
+    rm -f -- "$DART_SDK_ZIP"
+    rm -rf -- "$DART_SDK_PATH_TEMP"
+    exit 1
+  fi
+  rm -f -- "$download_status_file"
   # Shorebird: check the zip against the sha256 pinned in
   # bin/internal/shorebird_engine.sha256sums. Upstream doesn't check the Dart
   # SDK download; ours is checked against the Flutter commit, not the server.
