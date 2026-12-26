@@ -156,6 +156,16 @@ with it: web builds read it for the CanvasKit CDN URL (see "Web CanvasKit"). So:
 - `flutter_tools` tests in a worktree: if `bin/flutter` can't fetch the fork's
   Dart SDK there, run `<a working checkout>/bin/cache/dart-sdk/bin/dart test
   <files>` from `packages/flutter_tools`.
+- `bin/flutter` rebuilds its tool when the git revision changes, not when files
+  do, so it silently ignores uncommitted `packages/flutter_tools/lib` edits.
+  Delete `bin/cache/flutter_tools.snapshot` and `bin/cache/flutter_tools.stamp`
+  after each edit, before you run it.
+- On macOS, `preview_manifest_workspace_test.dart` (3 tests, in `flutter_tools`'
+  `commands.shard/hermetic/widget_preview/`) fails with no change of ours: it
+  compares `/var/...` with `/private/var/...`. Run it with
+  `TMPDIR="$(cd "$TMPDIR" && pwd -P)"` and it passes.
+  `preview_detector_workspace_test.dart` there has also hung once (2026-12-25, on
+  b742d1dd4f9) and passed since; run it with `--timeout=60s`.
 - To check engine formatting without a gclient sync: `cipd install` the `gn`
   and clang versions `DEPS` pins, then run `gn format` /
   `clang-format --style=file` over the files you changed. The full check is
