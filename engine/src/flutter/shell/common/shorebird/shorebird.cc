@@ -22,6 +22,7 @@
 #include "flutter/shell/common/shorebird/updater.h"
 #include "flutter/shell/common/switches.h"
 #include "fml/logging.h"
+#include "rapidjson/document.h"
 #include "shell/platform/embedder/embedder.h"
 #include "third_party/dart/runtime/include/dart_native_api.h"
 #include "third_party/dart/runtime/include/dart_tools_api.h"
@@ -155,6 +156,26 @@ std::string GetValueFromYaml(const std::string& yaml, const std::string& key) {
   return "";
 }
 
+std::optional<ReleaseVersion> ParseVersionJson(const std::string& json) {
+  rapidjson::Document document;
+  document.Parse(json.c_str());
+  if (document.HasParseError() || !document.IsObject()) {
+    return std::nullopt;
+  }
+  // FindMember, not operator[]: with NDEBUG, operator[] returns a null value
+  // for a missing key, whose GetString() is a null pointer.
+  auto version = document.FindMember("version");
+  if (version == document.MemberEnd() || !version->value.IsString()) {
+    return std::nullopt;
+  }
+  ReleaseVersion release_version{version->value.GetString(), ""};
+  auto build_number = document.FindMember("build_number");
+  if (build_number != document.MemberEnd() && build_number->value.IsString()) {
+    release_version.build_number = build_number->value.GetString();
+  }
+  return release_version;
+}
+
 bool ConfigureShorebird(const ShorebirdConfigArgs& args,
                         std::string& patch_path) {
   patch_path.clear();
@@ -212,13 +233,16 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
   base_settings.application_library_paths = args.release_app_library_paths;
 #if SHOREBIRD_USE_INTERPRETER
   // The interpreter also executes a linked patch out of the base image, so
-  // there is no booting without it.
-  SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
+  // there is no booting without it. Resolved once per process, as below, for
+  // the same race.
+  if (!vm_snapshot) {
+    SetBaseSnapshot(ResolveBaseVMSnapshot(base_settings));
+  }
 #else
   // Resolved once per process. The base image doesn't change, and the first
   // engine's update thread reads vm_snapshot (FileCallbacksImpl::Open) while a
-  // second engine (desktop multi-window) configures, so replacing it here
-  // would race that read.
+  // second engine (add-to-app, desktop multi-window) configures, so replacing
+  // it here would race that read.
   if (!vm_snapshot) {
     vm_snapshot = DartSnapshot::VMSnapshotFromSettings(base_settings);
   }
@@ -230,17 +254,15 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
 
   // A second engine in the same process (desktop multi-window) gets
   // AlreadyInitialized here, which the updater documents as safe to ignore:
-  // the process is still configured, and the patch path below is the one to
-  // boot. Fail only when no Init in this process has succeeded.
+  // the process is still configured, and boots the patch the first engine
+  // chose. Fail only when no Init in this process has succeeded.
   // https://github.com/shorebirdtech/shorebird/issues/3888
   bool init_result = shorebird::Updater::Instance().Init(config) ||
                      shorebird::Updater::IsInitialized();
 
   FML_LOG(INFO) << "Checking for active patch";
-  shorebird::Updater::Instance().ValidateNextBootPatch();
-  std::string active_path = shorebird::Updater::Instance().NextBootPatchPath();
-  if (!active_path.empty()) {
-    patch_path = active_path;
+  patch_path = shorebird::Updater::Instance().ChooseBootPatch().code_path;
+  if (!patch_path.empty()) {
     FML_LOG(INFO) << "Shorebird updater: patch path: " << patch_path;
   } else {
     FML_LOG(INFO) << "Shorebird updater: no active patch.";
@@ -250,8 +272,7 @@ bool ConfigureShorebird(const ShorebirdConfigArgs& args,
   // runtime/dart_snapshot.cc reports the start, so a FlutterEngineGroup or
   // add-to-app host that calls ConfigureShorebird() without ever creating a
   // Shell does not record a boot that never happened. The update thread
-  // starts from the launch-success report in Shell::RunEngine, once the root
-  // isolate is running; see the Updater class comment.
+  // starts once the Shell is built; see the Updater class comment.
   return init_result;
 }
 

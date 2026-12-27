@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "flutter/shell/common/shorebird/launch_state.h"
+
 namespace flutter {
 namespace shorebird {
 
@@ -51,6 +53,12 @@ struct AppConfig {
   std::string host_bundle_id;
 };
 
+/// The patch a process runs.
+struct BootPatch {
+  /// Path to the patch's code, or empty for the release's own code.
+  std::string code_path;
+};
+
 /// Abstract interface for the Shorebird updater.
 ///
 /// This abstraction allows for:
@@ -80,7 +88,7 @@ struct AppConfig {
 ///   the outcome; only Dart plugins' `registerWith` runs inside
 ///   `Engine::Run`, while armed.
 ///
-/// These calls are guarded to execute at most once per process because:
+/// Each of these reaches the Rust updater at most once per process, because:
 /// 1. The Rust updater is a process-global singleton — calling
 ///    `report_launch_start` multiple times would repeatedly copy `next_boot`
 ///    → `current_boot`, which could promote a newly-downloaded (but not yet
@@ -96,40 +104,54 @@ struct AppConfig {
 ///
 /// ## Update thread
 ///
-/// `ReportLaunchSuccess` is also what starts the background update thread
-/// (when `Init` succeeded and auto-update is enabled). The thread must not
-/// run while a boot is in progress:
-/// - The patch check it sends reports the running patch, which the Rust
-///   updater only learns at `ReportLaunchStart`. A check sent before that
-///   omits `current_patch_number`, and the server cannot attribute the
-///   device to a patch.
-/// - An install that completes during a first boot retires the patch being
-///   booted (the Rust lifecycle only protects the last successfully booted
-///   patch) and mislabels the boot breadcrumb. After `ReportLaunchSuccess`
-///   the booted patch is the last booted patch, and installs are safe.
+/// The first Shell built starts the background update thread (when `Init`
+/// succeeded and auto-update is enabled), whether or not an engine ever runs
+/// in it: an add-to-app host may build an engine and never run it, and must
+/// still check for updates and rollbacks.
 ///
-/// A failed `Engine::Run` starts the thread too (`ReportRunFailure`): the
-/// failure clears the breadcrumb and marks the patch bad, so no boot is in
-/// progress, and a process whose first engine failed to run may still run
-/// another engine, or run native code for a long time, and must still get
-/// a fixed patch.
+/// The thread must not start before `ReportLaunchStart`. Nothing here enforces
+/// that: the engine provides it, by reporting the start while it resolves the
+/// snapshot, before it builds a Shell (except JIT builds on Windows and
+/// Android, which boot no patch). Three things rest on that order, and on
+/// `ChooseBootPatch` having fixed the patch before it:
+/// - The patch check names the running patch, which the Rust updater learns
+///   at the start. Sent earlier, it omits `current_patch_number`, and the
+///   server cannot attribute the device to a patch.
+/// - An install may finish before the root isolate launches. The Rust updater
+///   never retires the running patch, and resumed arms the breadcrumb for it,
+///   not for the patch just installed, so the outcome that follows is
+///   recorded against the patch that ran.
+/// - Every engine still runs that patch's code with that patch's assets,
+///   however long after the install it runs.
 ///
-/// The start carries its own once-per-process guard rather than riding on
-/// the success report's. A patch that fails to load reports launch failure
-/// from `TryLoadPatch`, before any Shell exists, and that claims the
-/// shared report guard. The base-code boot that follows still reports
-/// success, and that launch is precisely the one that needs a replacement
-/// patch. That failure report does not start the thread, because the
-/// boot is still in progress at that point, which the bullets above rule
-/// out.
+/// An updater crash on this thread while the root isolate launches is blamed
+/// on the patch, since the breadcrumb is armed then.
 ///
-/// Tests can call `ResetLaunchStateForTesting()` to re-enable the guards.
+/// The start has its own once-per-process latch rather than riding on a
+/// report. A patch that fails to load reports launch failure from
+/// `TryLoadPatch`, before any Shell exists, so the Shell of the base-code
+/// boot that follows forwards nothing, but that launch is precisely the one
+/// that needs a replacement patch. `ReportLaunchSuccess` and
+/// `ReportRunFailure` start the thread too, if no Shell did.
+///
+/// ## The launch state machine
+///
+/// All of the above is one machine per process (`launch_state.h`): the
+/// launch's `LaunchPhase` and the reports forwarded on the way, the `Init` and
+/// update-thread latches beside them, and a pure transition function,
+/// `NextLaunchState`, whose rules say what each report does in each phase. Each
+/// public report below is one event: it takes the state under a lock, applies
+/// the transition, and forwards what the transition says to, in order. A report
+/// the state says has nothing to do returns without taking the lock, so it
+/// never waits on another engine's report.
+///
+/// Tests can call `ResetLaunchStateForTesting()` to start the machine over.
 class Updater {
  public:
   virtual ~Updater() = default;
 
   /// Initialize the updater with configuration. Remembers a success so
-  /// `ReportLaunchSuccess` knows whether it may start the update thread; a
+  /// `ReportLaunchPaused` knows whether it may start the update thread; a
   /// later failed call (add-to-app calls this once per engine) does not
   /// forget an earlier success.
   /// @param config Configuration containing release version, paths, and
@@ -149,21 +171,32 @@ class Updater {
   /// @return Path to patch, or empty string if no patch available
   virtual std::string NextBootPatchPath() = 0;
 
+  /// The patch this process runs. The first call validates the next boot patch
+  /// and chooses it; later calls (add-to-app and desktop windows configure once
+  /// per engine) return the same one. An update installed meanwhile moves
+  /// `NextBootPatchPath`, but every engine in the process must run the patch
+  /// its launch reports are about.
+  BootPatch ChooseBootPatch();
+
   // Boot lifecycle methods. The reports themselves run at most once per
-  // process, and later calls are silently ignored. `ReportLaunchSuccess`
-  // still attempts the update-thread start on every call, which carries its
-  // own guard. See the class comment.
+  // process, and later calls are silently ignored. `ReportLaunchPaused`,
+  // `ReportLaunchSuccess` and `ReportRunFailure` still attempt the
+  // update-thread start on every call, which has its own once-per-process
+  // latch. See the class comment.
   void ReportLaunchStart();
   void ReportLaunchSuccess();
+  /// The patch failed to load, so this engine runs the release, and so does
+  /// every later one: they get no patch code.
   void ReportLaunchFailure();
 
   /// `Engine::Run` failed to launch the root isolate: reports the failure,
-  /// unless an outcome was already reported, and starts the update thread.
+  /// unless an outcome was already reported.
   void ReportRunFailure();
 
   /// The Shell is built. Clears the boot breadcrumb without promoting the
   /// patch, so an engine that is built and never run doesn't leave it armed.
-  /// Once per process; nothing once the outcome is reported.
+  /// Once per process; nothing once the outcome is reported. Then starts the
+  /// update thread.
   void ReportLaunchPaused();
 
   /// An engine is about to launch its root isolate. Arms the boot breadcrumb
@@ -189,9 +222,9 @@ class Updater {
   static void SetInstanceForTesting(std::unique_ptr<Updater> instance);
   static void ResetInstanceForTesting();
 
-  /// Resets the once-per-process launch guards, the update-thread guard, and
-  /// the remembered `Init` outcome so tests can verify start/success/failure
-  /// calls on fresh Updater instances.
+  /// Starts the launch state machine over: no reports, no update thread, no
+  /// chosen boot patch, and no remembered `Init` outcome, so tests can verify
+  /// start/success/failure calls on fresh Updater instances.
   static void ResetLaunchStateForTesting();
 
  protected:
@@ -206,31 +239,30 @@ class Updater {
   virtual void DoReportLaunchResumed() = 0;
 
  private:
-  // Starts the update thread at most once per process, if the updater is
-  // configured and auto-update is on. Called from `ReportLaunchSuccess`.
-  void MaybeStartUpdateThread();
+  // Applies `event` to the launch state machine and performs the actions
+  // its transition names: the forwards to the Rust updater under
+  // `launch_mutex_`, then the update-thread start outside it.
+  void HandleLaunchEvent(LaunchEvent event);
+
+  // Leaves later engines the release, if a patch was chosen.
+  static void ForgetBootPatch();
+
+  // What `ChooseBootPatch` chose; unset until then.
+  static std::mutex boot_patch_mutex_;
+  static std::optional<BootPatch> boot_patch_;
 
   static std::unique_ptr<Updater> instance_;
   static std::mutex instance_mutex_;
-  // Held while a launch report is claimed and forwarded, so the reports
-  // reach the Rust updater in the order their guards were claimed. A report
-  // whose guard is already claimed returns before taking it. Without
+  // Held while a transition is applied and its reports forwarded, so the
+  // reports reach the Rust updater in the order of the transitions. Without
   // it, two engines running at once could forward one's success before the
   // other's resumed, leaving the breadcrumb armed after the launch
   // succeeded.
-  static std::mutex launch_report_mutex_;
+  static std::mutex launch_mutex_;
 
-  // Once-per-process guards for launch lifecycle.
-  static std::atomic<bool> launch_started_;
-  static std::atomic<bool> launch_completed_;
-  static std::atomic<bool> launch_paused_;
-  static std::atomic<bool> launch_resumed_;
-  // Whether any `Init` succeeded; the update thread needs a configured
-  // updater. Latched, never cleared outside tests.
-  static std::atomic<bool> initialized_;
-  // Separate from the launch guards above: a reported failure must not stop
-  // a later successful boot from starting the thread. See the class comment.
-  static std::atomic<bool> update_thread_started_;
+  // The launch state machine. Written only under `launch_mutex_`; read
+  // without it for the no-op fast path and `IsInitialized`.
+  static std::atomic<LaunchMachine> launch_machine_;
 };
 
 /// No-op implementation for unsupported platforms.

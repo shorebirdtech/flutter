@@ -8,7 +8,6 @@
 #include "flutter/fml/logging.h"
 #include "flutter/fml/paths.h"
 #include "flutter/shell/common/shorebird/shorebird.h"
-#include "rapidjson/document.h"
 #include "third_party/tonic/filesystem/filesystem/file.h"
 
 // Namespaced to avoid Google style warnings.
@@ -37,20 +36,15 @@ gboolean SetUpShorebird(const char* assets_path, std::string& patch_path) {
   std::string json_contents{std::istreambuf_iterator<char>(input),
                             std::istreambuf_iterator<char>()};
 
-  rapidjson::Document json_doc;
-  json_doc.Parse(json_contents.c_str());
-  if (json_doc.HasParseError()) {
-    // Could not parse version file, aborting.
+  auto release_version = ParseVersionJson(json_contents);
+  if (!release_version) {
+    FML_LOG(ERROR) << "Failed to read the app's version from version.json.";
     return false;
   }
 
-  const auto version_map = json_doc.GetObject();
-  ReleaseVersion release_version{version_map["version"].GetString(),
-                                 version_map["build_number"].GetString()};
-
   ShorebirdConfigArgs shorebird_args(code_cache_path, code_cache_path,
                                      {app_path}, shorebird_yaml_contents,
-                                     release_version);
+                                     *release_version);
   return ConfigureShorebird(shorebird_args, patch_path);
 }
 
