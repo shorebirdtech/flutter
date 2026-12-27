@@ -5227,8 +5227,8 @@ TEST_F(ShellTest, ShorebirdBootFlowCallsLaunchStartThenSuccess) {
 // boots it again (shorebirdtech/shorebird#4407). Creating the Shell is not
 // enough to report success, and a run that fails to launch the root isolate
 // (here, after the snapshot loads, at the entrypoint lookup) reports the
-// failure, so the updater rolls the patch back, and still starts the update
-// thread so a fixed patch can arrive.
+// failure, so the updater rolls the patch back. The update thread, started
+// when the Shell was built, can still bring a fixed patch.
 TEST_F(ShellTest, ShorebirdLaunchSuccessWaitsForRootIsolate) {
   auto mock = std::make_unique<shorebird::MockUpdater>();
   auto* mock_ptr = mock.get();
@@ -5370,9 +5370,35 @@ TEST_F(ShellTest, ShorebirdLaunchSuccessFromLaterShellWhenFirstNeverRuns) {
   shorebird::Updater::ResetInstanceForTesting();
 }
 
+// An add-to-app host may build an engine and never run it. Building the Shell
+// starts the update thread, after the launch start, so the app still checks
+// for updates and rollbacks (shorebirdtech/flutter#336).
+TEST_F(ShellTest, ShorebirdUpdateThreadStartsWhenShellIsBuilt) {
+  auto mock = std::make_unique<shorebird::MockUpdater>();
+  auto* mock_ptr = mock.get();
+  mock_ptr->set_should_auto_update(true);
+  shorebird::Updater::SetInstanceForTesting(std::move(mock));
+  shorebird::Updater::ResetLaunchStateForTesting();
+  ASSERT_TRUE(shorebird::Updater::Instance().Init(shorebird::AppConfig{}));
+
+  auto settings = CreateSettingsForFixture();
+  auto task_runners = GetTaskRunnersForFixture();
+  auto shell = CreateShell(settings, task_runners);
+  ASSERT_TRUE(shell);
+  DestroyShell(std::move(shell), task_runners);
+
+  const std::vector<std::string> expected = {
+      "Init", "ReportLaunchStart", "ReportLaunchPaused", "ShouldAutoUpdate",
+      "StartUpdateThread"};
+  EXPECT_EQ(mock_ptr->call_log(), expected);
+
+  shorebird::Updater::ResetLaunchStateForTesting();
+  shorebird::Updater::ResetInstanceForTesting();
+}
+
 // The first engine's run fails and a later engine runs: the failure is the
-// launch's outcome, and the update thread starts once, from the failure, so
-// the process can still get a fixed patch.
+// launch's outcome, and the update thread starts once, from the first Shell,
+// so the process can still get a fixed patch.
 TEST_F(ShellTest, ShorebirdLaterShellRunsAfterFirstRunFails) {
   auto mock = std::make_unique<shorebird::MockUpdater>();
   auto* mock_ptr = mock.get();

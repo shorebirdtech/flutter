@@ -25,6 +25,30 @@ TEST(Shorebird, GetValueFromYamlValueDoesNotExist) {
   EXPECT_EQ(value, "");
 }
 
+TEST(Shorebird, ParseVersionJsonReadsVersionAndBuildNumber) {
+  auto version = ParseVersionJson(
+      R"({"app_name":"a","version":"1.0.0","build_number":"2"})");
+  ASSERT_TRUE(version.has_value());
+  EXPECT_EQ(version->version, "1.0.0");
+  EXPECT_EQ(version->build_number, "2");
+}
+
+// What flutter_tools writes for `version: 1.0.0`.
+TEST(Shorebird, ParseVersionJsonWithoutBuildNumber) {
+  auto version = ParseVersionJson(R"({"app_name":"a","version":"1.0.0"})");
+  ASSERT_TRUE(version.has_value());
+  EXPECT_EQ(version->version, "1.0.0");
+  EXPECT_EQ(version->build_number, "");
+}
+
+TEST(Shorebird, ParseVersionJsonWithoutVersion) {
+  EXPECT_FALSE(ParseVersionJson(R"({"app_name":"a"})").has_value());
+  EXPECT_FALSE(ParseVersionJson(R"({"version":null})").has_value());
+  EXPECT_FALSE(ParseVersionJson("[]").has_value());
+  EXPECT_FALSE(ParseVersionJson("not json").has_value());
+  EXPECT_FALSE(ParseVersionJson("").has_value());
+}
+
 class LoadPatchOrBaseTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -285,6 +309,22 @@ TEST_F(ConfigureShorebirdTest, SecondEngineStillBootsThePatch) {
   EXPECT_TRUE(
       ConfigureShorebird(Args("app_id: abc\n", {"1.0.0", "3"}), second_path));
   EXPECT_EQ(second_path, "patch.vmcode");
+}
+
+// An update installed between two engines' configures moves next boot. The
+// second engine runs the first one's patch, which the launch reports name.
+TEST_F(ConfigureShorebirdTest, SecondEngineKeepsThePatchAfterAnInstall) {
+  mock_->set_next_boot_patch_path("1/patch.vmcode");
+  std::string first_path;
+  ASSERT_TRUE(
+      ConfigureShorebird(Args("app_id: abc\n", {"1.0.0", "3"}), first_path));
+
+  mock_->set_next_boot_patch_path("2/patch.vmcode");
+  std::string second_path;
+  ASSERT_TRUE(
+      ConfigureShorebird(Args("app_id: abc\n", {"1.0.0", "3"}), second_path));
+  EXPECT_EQ(second_path, "1/patch.vmcode");
+  EXPECT_EQ(mock_->validate_count(), 1);
 }
 
 TEST_F(ConfigureShorebirdTest, FailsWhenNoInitSucceeded) {
