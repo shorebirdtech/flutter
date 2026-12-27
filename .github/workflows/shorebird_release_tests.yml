@@ -90,10 +90,10 @@ jobs:
 
       # Upstream's android_sdk package carries the NDK the Flutter Gradle
       # plugin asks for (ndkVersion in FlutterExtension.kt); without it every
-      # app build in the shard downloads the NDK itself. A bad download is
-      # retried (see the script). Not cached: a release candidate's run, on a
-      # branch of its own, could read only a cache saved on shorebird/dev,
-      # where nothing runs this workflow, and the repo's Actions cache is full.
+      # app build in the shard downloads the NDK itself. The script checks the
+      # download. Not cached: a release candidate's run, on a branch of its
+      # own, could read only a cache saved on shorebird/dev, where nothing
+      # installs the NDK.
       - name: 📦 Android NDK
         if: matrix.shard == 'build_tests'
         timeout-minutes: 17
