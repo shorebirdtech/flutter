@@ -2,8 +2,8 @@ name: shorebird_engine_tests
 
 # Builds the engine's Shorebird sources and runs shorebird_unittests (the C++
 # suite in engine/src/flutter/shell/common/shorebird/, which covers the
-# updater/engine boundary) on every PR that touches the engine. Before this,
-# the suite only ran by hand during a release.
+# updater/engine boundary) on every PR that touches the engine and on every
+# release PR (head branch release/*), whatever it changes.
 #
 # The sync mirrors _build_engine's shard-build.yaml: a Namespace runner whose
 # persistent volume holds the gclient git mirrors, depot_tools and the CIPD
@@ -310,10 +310,9 @@ jobs:
           # A re-run attempt of a run uploads the same name again.
           overwrite: true
 
-  # The check _build_engine's release gate reads on the newest shorebird/dev
-  # commit that changed DEPS or engine/ (release_flutter/release.yaml
-  # required_checks), by this name: green when the tests passed in this run,
-  # or in an earlier run on the same inputs.
+  # The check _build_engine's release gate reads on the release PR's head
+  # (release_flutter/release.yaml required_checks), by this name: green when
+  # the tests passed in this run, or in an earlier run on the same inputs.
   shorebird-unittests-result:
     name: 🧪 Shorebird Engine Unit Tests
     needs: [reuse, shorebird-unittests]
