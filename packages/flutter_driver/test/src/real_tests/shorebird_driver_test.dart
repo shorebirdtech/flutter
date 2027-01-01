@@ -444,6 +444,42 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets(
+    'semantics can go on and off beside a link in selectable text',
+    semanticsEnabled: false,
+    (WidgetTester tester) async {
+      final taps = <String>[];
+      final link = TapGestureRecognizer()..onTap = () => taps.add('terms');
+      addTearDown(link.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Column(
+              children: <Widget>[
+                SelectableText.rich(
+                  TextSpan(
+                    text: 'Read the ',
+                    children: <InlineSpan>[TextSpan(text: 'terms', recognizer: link)],
+                  ),
+                ),
+                ElevatedButton(onPressed: () => taps.add('Go'), child: const Text('Go')),
+              ],
+            ),
+          ),
+        ),
+      );
+      for (final label in <String>['Go', 'Go', 'terms', 'terms']) {
+        await ok(<String, String>{
+          'command': 'tap',
+          'finderType': 'BySemanticsLabel',
+          'label': label,
+          'timeout': '2000',
+        });
+      }
+      expect(taps, <String>['Go', 'Go', 'terms', 'terms']);
+    },
+  );
+
   test("an app's own driver takes over", () async {
     final handler = ShorebirdDriverHandler();
     Future<Map<String, dynamic>> answer(String name) async => <String, dynamic>{'by': name};

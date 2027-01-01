@@ -130,8 +130,8 @@ class _ShorebirdDriver {
 /// Flutter Driver's commands, with two differences.
 ///
 /// Semantics are on while one that finds by semantics label runs, and it finds
-/// every name the screen text prints. Without them nothing has a label: a tap
-/// would wait until it timed out, and `waitForAbsent` would always succeed.
+/// links in text too. Without semantics nothing has a label: a tap would wait
+/// until it timed out, and `waitForAbsent` would always succeed.
 ///
 /// A command that times out does nothing more. Flutter Driver's only stops
 /// being waited for, so its tap lands whenever the widget does turn up.
