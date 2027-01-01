@@ -5,7 +5,6 @@
 import 'dart:convert';
 
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/android/android_sdk.dart';
 import 'package:flutter_tools/src/android/gradle.dart';
@@ -35,6 +34,7 @@ import '../../src/common.dart';
 import '../../src/context.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/shorebird_no_sync_file_system.dart';
 import '../../src/test_build_system.dart';
 
 const String _kManifest = r'''
@@ -166,7 +166,7 @@ void main() {
   );
 
   group('startAndroidNativeBuildCache', () {
-    const FileSystem fs = LocalFileSystem();
+    const FileSystem fs = NoSyncLocalFileSystem();
     late Directory tempDir;
     late Directory flutterRoot;
     late NativeShellCacheStore store;
@@ -340,7 +340,7 @@ void main() {
   });
 
   group('AndroidGradleBuilder.buildGradleApp wiring', () {
-    const FileSystem fs = LocalFileSystem();
+    const FileSystem fs = NoSyncLocalFileSystem();
     late Directory tempDir;
     late Directory flutterRoot;
     late String? savedFlutterRoot;

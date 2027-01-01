@@ -7,7 +7,6 @@ import 'dart:io' show ProcessResult, systemEncoding;
 
 import 'package:file/chroot.dart';
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart' show copyDirectory;
 import 'package:flutter_tools/src/base/logger.dart';
@@ -32,6 +31,7 @@ import '../../src/common.dart';
 import '../../src/context.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/shorebird_no_sync_file_system.dart';
 
 BuildInfo _releaseBuildInfo({bool nativeCache = true, String? tracePath}) => BuildInfo(
   BuildMode.release,
@@ -282,7 +282,7 @@ void main() {
   );
 
   testWithoutContext('resolveIosNativeCacheOutputDir matches upstream watch-companion paths', () {
-    const FileSystem fs = LocalFileSystem();
+    const FileSystem fs = NoSyncLocalFileSystem();
     final settings = <String, String>{
       'TARGET_BUILD_DIR': '/app/build/ios/Release-iphoneos',
       'WRAPPER_NAME': 'Runner.app',
@@ -338,7 +338,7 @@ void main() {
   });
 
   group('startAppleNativeBuildCache', () {
-    const FileSystem fs = LocalFileSystem();
+    const FileSystem fs = NoSyncLocalFileSystem();
     late Directory tempDir;
     late Directory projectDir;
     late Directory flutterRoot;
@@ -554,11 +554,11 @@ void main() {
     });
 
     setUp(() {
-      chrootDir = const LocalFileSystem().systemTempDirectory.createTempSync(
+      chrootDir = const NoSyncLocalFileSystem().systemTempDirectory.createTempSync(
         'native_cache_wiring_',
       );
       addTearDown(() => chrootDir.deleteSync(recursive: true));
-      fs = ChrootFileSystem(const LocalFileSystem(), chrootDir.path);
+      fs = ChrootFileSystem(const NoSyncLocalFileSystem(), chrootDir.path);
       savedFlutterRoot = Cache.flutterRoot;
       tempDir = fs.systemTempDirectory.createTempSync('mac_cache_wiring_test_');
       homeDir = tempDir.childDirectory('home')..createSync();

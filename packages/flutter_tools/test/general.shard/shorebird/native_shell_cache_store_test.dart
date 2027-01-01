@@ -7,14 +7,15 @@ import 'dart:io' as io;
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:flutter_tools/src/base/platform.dart';
 import 'package:flutter_tools/src/shorebird/native_shell_cache_store.dart';
 import 'package:flutter_tools/src/shorebird/native_shell_manifest.dart';
 import 'package:test/test.dart';
 
+import '../../src/shorebird_no_sync_file_system.dart';
+
 void main() {
-  const FileSystem fs = LocalFileSystem();
+  const FileSystem fs = NoSyncLocalFileSystem();
   const Platform hostPlatform = LocalPlatform();
 
   Directory tempDir() {

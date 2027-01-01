@@ -7,7 +7,6 @@ import 'dart:io' show Process, ProcessResult, ProcessStartMode, systemEncoding;
 
 import 'package:file/chroot.dart';
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:flutter_tools/src/artifacts.dart';
 import 'package:flutter_tools/src/base/file_system.dart' show copyDirectory;
 import 'package:flutter_tools/src/base/logger.dart';
@@ -29,6 +28,7 @@ import '../../src/common.dart';
 import '../../src/context.dart';
 import '../../src/fakes.dart';
 import '../../src/package_config.dart';
+import '../../src/shorebird_no_sync_file_system.dart';
 
 BuildInfo _releaseBuildInfo({bool nativeCache = true, String? tracePath}) => BuildInfo(
   BuildMode.release,
@@ -206,11 +206,11 @@ void main() {
     setUpAll(Cache.disableLocking);
 
     setUp(() {
-      chrootDir = const LocalFileSystem().systemTempDirectory.createTempSync(
+      chrootDir = const NoSyncLocalFileSystem().systemTempDirectory.createTempSync(
         'native_cache_wiring_',
       );
       addTearDown(() => chrootDir.deleteSync(recursive: true));
-      fs = ChrootFileSystem(const LocalFileSystem(), chrootDir.path);
+      fs = ChrootFileSystem(const NoSyncLocalFileSystem(), chrootDir.path);
       savedFlutterRoot = Cache.flutterRoot;
       tempDir = fs.systemTempDirectory.createTempSync('macos_cache_wiring_test_');
       homeDir = tempDir.childDirectory('home')..createSync();
@@ -374,79 +374,88 @@ void main() {
       overrides: overrides(),
     );
 
-    final flags = _MutableFeatureFlags();
-    final xcode = _StubXcodeInterpreter();
+    final archFlags = _MutableFeatureFlags();
+    final archXcode = _StubXcodeInterpreter();
+    testUsingContext('isolates arm64-only, universal, and EXCLUDED_ARCHS keys', () async {
+      final pm = globals.processManager as _StubProcessManager;
+      final FlutterProject project = FlutterProject.current();
+
+      // Populate universal build.
+      await buildMacOS(
+        flutterProject: project,
+        buildInfo: _releaseBuildInfo(),
+        verboseLogging: false,
+      );
+      expect(pm.ranXcodebuild, isTrue);
+
+      // Switching to arm64-only must miss universal entry and populate its own key.
+      archFlags.arm64Only = true;
+      pm.recorded.clear();
+      await buildMacOS(
+        flutterProject: project,
+        buildInfo: _releaseBuildInfo(),
+        verboseLogging: false,
+      );
+      expect(pm.ranXcodebuild, isTrue);
+
+      // Subsequent arm64-only build hits and passes -dDarwinArchs=arm64.
+      pm.recorded.clear();
+      await buildMacOS(
+        flutterProject: project,
+        buildInfo: _releaseBuildInfo(),
+        verboseLogging: false,
+      );
+      expect(pm.ranXcodebuild, isFalse);
+      expect(pm.lastAssemble, contains('-dDarwinArchs=arm64'));
+
+      // Universal with EXCLUDED_ARCHS=arm64 must isolate from both universal and arm64-only.
+      archFlags.arm64Only = false;
+      archXcode.settings = <String, String>{
+        'CODE_SIGNING_ALLOWED': 'NO',
+        'EXCLUDED_ARCHS': 'arm64',
+      };
+      pm.recorded.clear();
+      await buildMacOS(
+        flutterProject: FlutterProject.fromDirectory(projectDir),
+        buildInfo: _releaseBuildInfo(),
+        verboseLogging: false,
+      );
+      expect(pm.ranXcodebuild, isTrue);
+    }, overrides: overrides(xcode: archXcode, flags: archFlags));
+
     testUsingContext(
-      'isolates arm64-only and universal keys and respects EXCLUDED_ARCHS',
+      'falls back to xcodebuild when EXCLUDED_ARCHS excludes every architecture',
       () async {
         final pm = globals.processManager as _StubProcessManager;
-        final FlutterProject project = FlutterProject.current();
-
-        // Populate universal build.
         await buildMacOS(
-          flutterProject: project,
+          flutterProject: FlutterProject.current(),
           buildInfo: _releaseBuildInfo(),
           verboseLogging: false,
         );
         expect(pm.ranXcodebuild, isTrue);
-
-        // Switching to arm64-only must miss universal entry and populate its own key.
-        flags.arm64Only = true;
-        pm.recorded.clear();
-        await buildMacOS(
-          flutterProject: project,
-          buildInfo: _releaseBuildInfo(),
-          verboseLogging: false,
-        );
-        expect(pm.ranXcodebuild, isTrue);
-
-        // Subsequent arm64-only build hits and passes -dDarwinArchs=arm64.
-        pm.recorded.clear();
-        await buildMacOS(
-          flutterProject: project,
-          buildInfo: _releaseBuildInfo(),
-          verboseLogging: false,
-        );
-        expect(pm.ranXcodebuild, isFalse);
-        expect(pm.lastAssemble, contains('-dDarwinArchs=arm64'));
-
-        // Universal with EXCLUDED_ARCHS=arm64 must isolate from both universal and arm64-only.
-        flags.arm64Only = false;
-        xcode.settings = <String, String>{'CODE_SIGNING_ALLOWED': 'NO', 'EXCLUDED_ARCHS': 'arm64'};
-        pm.recorded.clear();
-        await buildMacOS(
-          flutterProject: FlutterProject.fromDirectory(projectDir),
-          buildInfo: _releaseBuildInfo(),
-          verboseLogging: false,
-        );
-        expect(pm.ranXcodebuild, isTrue);
-
-        // Excluding all architectures fails closed to xcodebuild without crashing.
-        xcode.settings = <String, String>{
-          'CODE_SIGNING_ALLOWED': 'NO',
-          'EXCLUDED_ARCHS': 'arm64 x86_64',
-        };
-        pm.recorded.clear();
-        await buildMacOS(
-          flutterProject: FlutterProject.fromDirectory(projectDir),
-          buildInfo: _releaseBuildInfo(),
-          verboseLogging: false,
-        );
-        expect(pm.ranXcodebuild, isTrue);
-
-        // Missing codesign identity fails closed when CODE_SIGNING_ALLOWED is not NO.
-        xcode.settings = <String, String>{};
-        pm.recorded.clear();
-        final File traceFile = tempDir.childFile('missing_id_trace.json');
-        await buildMacOS(
-          flutterProject: FlutterProject.fromDirectory(projectDir),
-          buildInfo: _releaseBuildInfo(tracePath: traceFile.path),
-          verboseLogging: false,
-        );
-        expect(pm.ranXcodebuild, isTrue);
-        expect(traceFile.readAsStringSync(), contains('"missing_codesign_identity"'));
+        expect(homeDir.childDirectory('.shorebird/cache/native_shells').existsSync(), isFalse);
       },
-      overrides: overrides(xcode: xcode, flags: flags),
+      overrides: overrides(
+        xcode: _StubXcodeInterpreter(
+          settings: <String, String>{
+            'CODE_SIGNING_ALLOWED': 'NO',
+            'EXCLUDED_ARCHS': 'arm64 x86_64',
+          },
+        ),
+      ),
     );
+
+    testUsingContext('falls back to xcodebuild when the codesign identity is missing', () async {
+      final pm = globals.processManager as _StubProcessManager;
+      final File traceFile = tempDir.childFile('missing_id_trace.json');
+      await buildMacOS(
+        flutterProject: FlutterProject.current(),
+        buildInfo: _releaseBuildInfo(tracePath: traceFile.path),
+        verboseLogging: false,
+      );
+      expect(pm.ranXcodebuild, isTrue);
+      expect(traceFile.readAsStringSync(), contains('"missing_codesign_identity"'));
+      expect(homeDir.childDirectory('.shorebird/cache/native_shells').existsSync(), isFalse);
+    }, overrides: overrides(xcode: _StubXcodeInterpreter(settings: <String, String>{})));
   });
 }
