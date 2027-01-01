@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_driver/shorebird_driver.dart';
@@ -131,6 +132,8 @@ void main() {
     WidgetTester tester,
   ) async {
     final taps = <String>[];
+    final link = TapGestureRecognizer()..onTap = () => taps.add('terms');
+    addTearDown(link.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -148,6 +151,12 @@ void main() {
                 onChanged: (_) => taps.add('Beta'),
               ),
               const TextField(decoration: InputDecoration(labelText: 'Name')),
+              Text.rich(
+                TextSpan(
+                  text: 'Read the ',
+                  children: <InlineSpan>[TextSpan(text: 'terms', recognizer: link)],
+                ),
+              ),
             ],
           ),
           bottomNavigationBar: NavigationBar(
@@ -165,8 +174,9 @@ void main() {
         if (RegExp(r'"(?:[^"\\]|\\.)*"').firstMatch(line) case final Match match)
           jsonDecode(match[0]!) as String,
     ];
-    expect(labels, hasLength(6));
-    for (final label in labels) {
+    expect(labels, hasLength(8));
+    // The plain text around a link belongs to no widget, and taps do nothing.
+    for (final String label in labels.where((String label) => label != 'Read the ')) {
       await ok(<String, String>{
         'command': 'tap',
         'finderType': 'BySemanticsLabel',
@@ -174,7 +184,7 @@ void main() {
         'timeout': '5000',
       });
     }
-    expect(taps, unorderedEquals(<String>['Go', 'Milk', 'Beta', 'tab 0', 'tab 1']));
+    expect(taps, unorderedEquals(<String>['Go', 'Milk', 'Beta', 'terms', 'tab 0', 'tab 1']));
     expect(tester.binding.semanticsEnabled, isFalse, reason: 'left on after the tap');
   });
 
@@ -190,19 +200,32 @@ void main() {
         ),
       ),
     );
-    await ok(<String, String>{
-      'command': 'waitFor',
-      'timeout': '5000',
-      'finderType': 'Descendant',
-      'of': json.encode(<String, String>{'finderType': 'BySemanticsLabel', 'label': 'Box'}),
-      'matching': json.encode(<String, String>{
-        'finderType': 'ByValueKey',
-        'keyValueString': 'in',
-        'keyValueType': 'String',
-      }),
-      'matchRoot': 'false',
-      'firstMatchOnly': 'false',
+    final String box = json.encode(<String, String>{
+      'finderType': 'BySemanticsLabel',
+      'label': 'Box',
     });
+    final String inside = json.encode(<String, String>{
+      'finderType': 'ByValueKey',
+      'keyValueString': 'in',
+      'keyValueType': 'String',
+    });
+    final String app = json.encode(<String, String>{'finderType': 'ByType', 'type': 'MaterialApp'});
+    for (final (String type, String of, String matching) in <(String, String, String)>[
+      ('Descendant', box, inside),
+      ('Descendant', app, box),
+      ('Ancestor', inside, box),
+      ('Ancestor', box, app),
+    ]) {
+      await ok(<String, String>{
+        'command': 'waitFor',
+        'timeout': '2000',
+        'finderType': type,
+        'of': of,
+        'matching': matching,
+        'matchRoot': 'false',
+        'firstMatchOnly': 'false',
+      });
+    }
   });
 
   testWidgets('a label on screen is not absent', semanticsEnabled: false, (
@@ -217,6 +240,68 @@ void main() {
     });
     expect(result['isError'], true);
     expect(result['response'], contains('Timeout'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.binding.semanticsEnabled, isFalse, reason: 'left on after timing out');
+  });
+
+  for (final finder in <Map<String, String>>[
+    <String, String>{'finderType': 'BySemanticsLabel', 'label': 'Delete'},
+    <String, String>{'finderType': 'ByText', 'text': 'Delete'},
+  ]) {
+    testWidgets(
+      'a tap that timed out never lands, ${finder['finderType']}',
+      semanticsEnabled: false,
+      (WidgetTester tester) async {
+        var taps = 0;
+        final shown = ValueNotifier<bool>(false);
+        addTearDown(shown.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<bool>(
+              valueListenable: shown,
+              builder: (_, bool shown, _) => shown
+                  ? ElevatedButton(onPressed: () => taps++, child: const Text('Delete'))
+                  : const Text('Hi'),
+            ),
+          ),
+        );
+        final Map<String, dynamic> result = await send(<String, String>{
+          'command': 'tap',
+          'timeout': '300',
+          ...finder,
+        });
+        expect(result['isError'], true);
+        expect(result['response'], contains('Timeout'));
+        // Not tester.pump: a late tap would throw while one runs, and not land.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(tester.binding.semanticsEnabled, isFalse, reason: 'left on after timing out');
+
+        shown.value = true;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await screen();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(find.text('Delete'), findsOneWidget);
+        expect(taps, 0);
+      },
+    );
+  }
+
+  testWidgets('finds by label in a hidden app whose semantics are on', semanticsEnabled: false, (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: Text('Hi')));
+    const find = <String, String>{
+      'command': 'waitFor',
+      'finderType': 'BySemanticsLabel',
+      'label': 'Hi',
+      'timeout': '2000',
+    };
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    await ok(<String, String>{'command': 'set_semantics', 'enabled': 'true'});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await ok(find);
+    await ok(<String, String>{'command': 'set_semantics', 'enabled': 'false'});
+    expect((await send(find))['response'], contains('The app is not drawing'));
   });
 
   test("an app's own driver takes over", () async {

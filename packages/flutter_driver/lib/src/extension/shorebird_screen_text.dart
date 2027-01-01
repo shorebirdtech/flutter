@@ -74,26 +74,64 @@ Future<String> screenText() => withSemantics(() async {
 /// Runs [body] with semantics on and built, and lets go of them after.
 ///
 /// Throws if the app draws no frames, as when it's hidden or its window is
-/// covered: semantics are built at the end of one.
-Future<T> withSemantics<T>(Future<T> Function() body) async {
+/// covered: semantics are built at the end of one. With [reuseBuilt], ones
+/// that were on already will do, and no frame is needed.
+Future<T> withSemantics<T>(Future<T> Function() body, {bool reuseBuilt = false}) async {
   // Only debug mode asserts this, and an app can run an engine with no UI.
   if (!WidgetsBinding.instance.isRootWidgetAttached) {
     throw StateError('This engine shows no UI: runApp has not been called.');
   }
-  if (!SchedulerBinding.instance.framesEnabled) {
+  final bool built =
+      reuseBuilt &&
+      RendererBinding.instance.renderViews.every(
+        (RenderView view) => view.owner?.semanticsOwner?.rootSemanticsNode != null,
+      );
+  if (!built && !SchedulerBinding.instance.framesEnabled) {
     throw StateError(_notDrawing);
   }
   final SemanticsHandle handle = SemanticsBinding.instance.ensureSemantics();
   try {
-    SchedulerBinding.instance.scheduleFrame();
-    await SchedulerBinding.instance.endOfFrame.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () => throw StateError(_notDrawing),
-    );
+    if (!built) {
+      SchedulerBinding.instance.scheduleFrame();
+      await SchedulerBinding.instance.endOfFrame.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => throw StateError(_notDrawing),
+      );
+    }
     return await body();
   } finally {
     handle.dispose();
   }
+}
+
+/// What [screenText] prints with [label] as its name and can be tapped.
+/// Semantics must be on.
+List<SemanticsNode> tappableNodes(Pattern label) {
+  final found = <SemanticsNode>[];
+  void visit(SemanticsNode node) {
+    final SemanticsData data = node.getSemanticsData();
+    if (node.isInvisible || data.flagsCollection.isHidden) {
+      return;
+    }
+    final bool matches = label is RegExp ? label.hasMatch(data.label) : label == data.label;
+    if (matches && data.hasAction(SemanticsAction.tap)) {
+      found.add(node);
+    }
+    if (!node.mergeAllDescendantsIntoThisNode) {
+      node.visitChildren((SemanticsNode child) {
+        visit(child);
+        return true;
+      });
+    }
+  }
+
+  for (final RenderView view in RendererBinding.instance.renderViews) {
+    final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
+    if (root != null) {
+      visit(root);
+    }
+  }
+  return found;
 }
 
 void _describe(SemanticsNode node, int depth, List<String> lines) {

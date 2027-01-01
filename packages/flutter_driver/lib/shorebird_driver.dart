@@ -18,12 +18,14 @@ import 'dart:ui' show RootIsolateToken;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_test/flutter_test.dart' show WidgetController;
+import 'package:flutter_test/flutter_test.dart' show Finder, WidgetController;
 
 import 'src/common/deserialization_factory.dart';
 import 'src/common/find.dart';
+import 'src/common/gesture.dart';
 import 'src/common/handler_factory.dart';
 import 'src/common/message.dart';
 import 'src/common/text.dart';
@@ -123,11 +125,20 @@ class _ShorebirdDriver {
   }
 }
 
-/// Flutter Driver's commands, with semantics on while one that finds by
-/// semantics label runs. Without them nothing has a label: a tap would wait
-/// until it timed out, and `waitForAbsent` would always succeed.
+/// Flutter Driver's commands, with two differences.
+///
+/// Semantics are on while one that finds by semantics label runs. Without them
+/// nothing has a label: a tap would wait until it timed out, and
+/// `waitForAbsent` would always succeed.
+///
+/// A command that times out stops looking. Flutter Driver's only stops being
+/// waited for, so its tap lands whenever the widget does turn up.
 class _Extension extends FlutterDriverExtension {
   _Extension({super.commands}) : super(null, false, false);
+
+  /// When the command being started gives up. Read before its first `await`,
+  /// so commands that overlap each see their own.
+  _Deadline? _deadline;
 
   @override
   Future<Result> handleCommand(
@@ -135,10 +146,86 @@ class _Extension extends FlutterDriverExtension {
     WidgetController prober,
     CreateFinderFactory finderFactory,
   ) {
-    Future<Result> run() => super.handleCommand(command, prober, finderFactory);
+    final Duration? timeout = command.timeout;
+    final _Deadline? deadline = timeout == null ? null : _Deadline(timeout);
+    Future<Result> start() {
+      _deadline = deadline;
+      final Future<Result> result = super.handleCommand(command, prober, finderFactory);
+      _deadline = null;
+      return result;
+    }
+
+    Future<Result> run() {
+      final Future<Result> result = switch (command) {
+        Tap(finder: BySemanticsLabel(:final label)) => _tapLabel(label, start, deadline),
+        _ => start(),
+      };
+      return deadline == null ? result : result.timeout(deadline.left);
+    }
+
     return command is CommandWithTarget && _findsByLabel(command.finder)
-        ? withSemantics(run)
+        ? withSemantics(run, reuseBuilt: true)
         : run();
+  }
+
+  /// Taps with [tapWidget], unless no widget has [label] but a link inside a
+  /// paragraph does: that's only a part of its text, so its own action runs.
+  Future<Result> _tapLabel(
+    Pattern label,
+    Future<Result> Function() tapWidget,
+    _Deadline? deadline,
+  ) async {
+    final Finder widget = createFinder(BySemanticsLabel(label));
+    var links = <SemanticsNode>[];
+    await _waitUntil(() {
+      if (widget.evaluate().isNotEmpty) {
+        links = <SemanticsNode>[];
+        return true;
+      }
+      links = tappableNodes(label);
+      return links.isNotEmpty;
+    }, deadline);
+    if (links.isEmpty) {
+      return tapWidget();
+    }
+    if (links.length > 1) {
+      throw StateError('${links.length} links on screen match "$label".');
+    }
+    links.single.owner!.performAction(links.single.id, SemanticsAction.tap);
+    return Result.empty;
+  }
+
+  @override
+  Future<Finder> waitForElement(Finder finder) async {
+    await _waitUntil(() => finder.evaluate().isNotEmpty, _deadline);
+    return super.waitForElement(finder);
+  }
+
+  @override
+  Future<Finder> waitForAbsentElement(Finder finder) async {
+    await _waitUntil(() => finder.evaluate().isEmpty, _deadline);
+    return super.waitForAbsentElement(finder);
+  }
+
+  /// Checks [condition] now and after each frame the app draws.
+  Future<void> _waitUntil(bool Function() condition, _Deadline? deadline) async {
+    while (!condition()) {
+      final frame = Completer<void>();
+      SchedulerBinding.instance.addPostFrameCallback((_) => frame.complete());
+      await (deadline == null ? frame.future : frame.future.timeout(deadline.left));
+    }
+  }
+}
+
+class _Deadline {
+  _Deadline(this._limit);
+
+  final Duration _limit;
+  final Stopwatch _waited = Stopwatch()..start();
+
+  Duration get left {
+    final Duration left = _limit - _waited.elapsed;
+    return left.isNegative ? Duration.zero : left;
   }
 }
 
