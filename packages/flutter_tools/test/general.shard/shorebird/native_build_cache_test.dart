@@ -4,7 +4,6 @@
 
 import 'package:args/args.dart';
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -16,6 +15,7 @@ import 'package:flutter_tools/src/shorebird/native_shell_manifest.dart';
 
 import '../../src/common.dart';
 import '../../src/context.dart';
+import '../../src/shorebird_no_sync_file_system.dart';
 import '../runner/utils.dart';
 
 class _NativeCacheCommand extends DummyFlutterCommand {
@@ -72,7 +72,7 @@ void main() {
   });
 
   group('ShorebirdNativeBuildCache', () {
-    const FileSystem fs = LocalFileSystem();
+    const FileSystem fs = NoSyncLocalFileSystem();
     late Directory tempDir;
     late BufferLogger logger;
     late NativeShellCacheStore store;

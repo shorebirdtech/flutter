@@ -6,14 +6,15 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:flutter_tools/src/shorebird/native_shell_manifest.dart';
 import 'package:test/test.dart';
+
+import '../../src/shorebird_no_sync_file_system.dart';
 
 typedef _Fixture = ({Directory root, Directory entry, String salt, File saltFile});
 
 void main() {
-  const FileSystem fs = LocalFileSystem();
+  const FileSystem fs = NoSyncLocalFileSystem();
 
   Directory tempDir() {
     final Directory dir = fs.systemTempDirectory.createTempSync('native_shell_manifest_test.');

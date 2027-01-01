@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 
 import 'package:file/file.dart';
-import 'package:file/local.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_tools/src/base/logger.dart';
 import 'package:flutter_tools/src/base/platform.dart';
@@ -15,10 +14,11 @@ import 'package:flutter_tools/src/shorebird/native_fingerprint.dart';
 import 'package:flutter_tools/src/shorebird/native_shell_cache_store.dart';
 
 import '../../src/common.dart';
+import '../../src/shorebird_no_sync_file_system.dart';
 
 void main() {
   group('NativeBuildCacheSession', () {
-    const FileSystem fs = LocalFileSystem();
+    const FileSystem fs = NoSyncLocalFileSystem();
     late Directory tempDir;
     late BufferLogger logger;
     late NativeShellCacheStore store;
