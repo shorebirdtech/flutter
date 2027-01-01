@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:ui' show FrameCallback, PlatformDispatcher;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -175,8 +176,7 @@ void main() {
           jsonDecode(match[0]!) as String,
     ];
     expect(labels, hasLength(8));
-    // The plain text around a link belongs to no widget, and taps do nothing.
-    for (final String label in labels.where((String label) => label != 'Read the ')) {
+    for (final label in labels) {
       await ok(<String, String>{
         'command': 'tap',
         'finderType': 'BySemanticsLabel',
@@ -281,6 +281,7 @@ void main() {
         await screen();
         await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(find.text('Delete'), findsOneWidget);
+        await ok(<String, String>{'command': 'set_semantics', 'enabled': 'false'});
         expect(taps, 0);
       },
     );
@@ -302,6 +303,145 @@ void main() {
     await ok(find);
     await ok(<String, String>{'command': 'set_semantics', 'enabled': 'false'});
     expect((await send(find))['response'], contains('The app is not drawing'));
+  });
+
+  group('a tap that timed out never lands,', () {
+    const delete = <String, String>{
+      'command': 'tap',
+      'finderType': 'ByText',
+      'text': 'Delete',
+      'timeout': '300',
+    };
+    const deleteByLabel = <String, String>{
+      'command': 'tap',
+      'finderType': 'BySemanticsLabel',
+      'label': 'Delete',
+      'timeout': '300',
+    };
+    late int taps;
+    late ValueNotifier<bool> ready;
+    Future<void> pump(WidgetTester tester, {required Widget until}) {
+      taps = 0;
+      ready = ValueNotifier<bool>(false);
+      addTearDown(ready.dispose);
+      return tester.pumpWidget(
+        MaterialApp(
+          home: ValueListenableBuilder<bool>(
+            valueListenable: ready,
+            builder: (_, bool ready, _) => ready
+                ? ElevatedButton(onPressed: () => taps++, child: const Text('Delete'))
+                : until,
+          ),
+        ),
+      );
+    }
+
+    testWidgets('beside a command with more time', semanticsEnabled: false, (
+      WidgetTester tester,
+    ) async {
+      await pump(tester, until: const Text('Hi'));
+      final Future<Map<String, dynamic>> longer = send(<String, String>{
+        ...deleteByLabel,
+        'command': 'waitFor',
+        'timeout': '3000',
+      });
+      expect((await send(delete))['isError'], true);
+      ready.value = true;
+      expect((await longer)['isError'], false);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(taps, 0);
+    });
+
+    testWidgets('when frames stall', semanticsEnabled: false, (WidgetTester tester) async {
+      await pump(tester, until: const Text('Hi'));
+      ready.value = true;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      // Drop the engine's frames: it draws one when semantics turn on.
+      final PlatformDispatcher engine = tester.binding.platformDispatcher;
+      final (FrameCallback? begin, VoidCallback? draw) = (engine.onBeginFrame, engine.onDrawFrame);
+      void resume() => engine
+        ..onBeginFrame = begin
+        ..onDrawFrame = draw
+        ..scheduleFrame();
+      addTearDown(resume);
+      engine
+        ..onBeginFrame = ((_) {})
+        ..onDrawFrame = () {};
+      expect((await send(deleteByLabel))['isError'], true);
+      resume();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(tester.binding.semanticsEnabled, isFalse);
+      expect(taps, 0);
+    });
+
+    testWidgets('when frame sync waits for a spinner', (WidgetTester tester) async {
+      final spinning = ValueNotifier<bool>(true);
+      addTearDown(spinning.dispose);
+      await pump(tester, until: const Text('Hi'));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Column(
+            children: <Widget>[
+              ValueListenableBuilder<bool>(
+                valueListenable: spinning,
+                builder: (_, bool spinning, _) =>
+                    spinning ? const CircularProgressIndicator() : const Text('Done'),
+              ),
+              ElevatedButton(onPressed: () => taps++, child: const Text('Delete')),
+            ],
+          ),
+        ),
+      );
+      await ok(<String, String>{'command': 'set_frame_sync', 'enabled': 'true'});
+      final Map<String, dynamic> result = await send(delete);
+      spinning.value = false;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await ok(<String, String>{'command': 'set_frame_sync', 'enabled': 'false'});
+      expect(result['isError'], true);
+      expect(taps, 0);
+    });
+  });
+
+  testWidgets('a link is found by label, and tapped only if a finger could', (
+    WidgetTester tester,
+  ) async {
+    var taps = 0;
+    final link = TapGestureRecognizer()..onTap = () => taps++;
+    addTearDown(link.dispose);
+    final Widget text = Text.rich(
+      TextSpan(
+        text: 'Read the ',
+        children: <InlineSpan>[TextSpan(text: 'terms', recognizer: link)],
+      ),
+    );
+    const terms = <String, String>{
+      'finderType': 'BySemanticsLabel',
+      'label': 'terms',
+      'timeout': '300',
+    };
+    for (final blocked in <Widget>[
+      AbsorbPointer(child: text),
+      Stack(
+        children: <Widget>[
+          text,
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () {},
+              child: const ColoredBox(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    ]) {
+      await tester.pumpWidget(MaterialApp(home: Center(child: blocked)));
+      await ok(<String, String>{'command': 'waitFor', ...terms});
+      expect((await send(<String, String>{'command': 'waitForAbsent', ...terms}))['isError'], true);
+      expect((await send(<String, String>{'command': 'tap', ...terms}))['isError'], true);
+      expect(taps, 0);
+    }
+    await tester.pumpWidget(MaterialApp(home: Center(child: text)));
+    await ok(<String, String>{'command': 'tap', ...terms});
+    expect(taps, 1);
   });
 
   test("an app's own driver takes over", () async {

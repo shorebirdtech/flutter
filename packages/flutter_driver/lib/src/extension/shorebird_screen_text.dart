@@ -7,8 +7,8 @@ import 'dart:ui' show CheckedState, Tristate;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/widgets.dart' show WidgetsBinding;
-import 'package:flutter_test/flutter_test.dart' show WidgetController;
+import 'package:flutter/widgets.dart' show Element, RenderObjectElement, View, WidgetsBinding;
+import 'package:flutter_test/flutter_test.dart' show Finder, WidgetController, find;
 
 import '../common/deserialization_factory.dart';
 import '../common/handler_factory.dart';
@@ -104,34 +104,78 @@ Future<T> withSemantics<T>(Future<T> Function() body, {bool reuseBuilt = false})
   }
 }
 
-/// What [screenText] prints with [label] as its name and can be tapped.
-/// Semantics must be on.
-List<SemanticsNode> tappableNodes(Pattern label) {
-  final found = <SemanticsNode>[];
-  void visit(SemanticsNode node) {
-    final SemanticsData data = node.getSemanticsData();
-    if (node.isInvisible || data.flagsCollection.isHidden) {
-      return;
-    }
-    final bool matches = label is RegExp ? label.hasMatch(data.label) : label == data.label;
-    if (matches && data.hasAction(SemanticsAction.tap)) {
-      found.add(node);
-    }
-    if (!node.mergeAllDescendantsIntoThisNode) {
-      node.visitChildren((SemanticsNode child) {
-        visit(child);
-        return true;
-      });
-    }
+bool _matches(Pattern label, String name) => label is RegExp ? label.hasMatch(name) : label == name;
+
+/// Finds the widget that has [label], or one with a part that has it. See
+/// [labeledParts]. Semantics must be on.
+Finder findByScreenLabel(Pattern label) => find.byElementPredicate((Element element) {
+  if (element is! RenderObjectElement) {
+    return false;
+  }
+  final String? name = element.renderObject.debugSemantics?.label;
+  return name != null && (_matches(label, name) || labeledParts(element, label).isNotEmpty);
+}, description: 'widget with semantic label "$label"');
+
+/// The parts of [element] that have [label] and are no widget of their own,
+/// such as a link in a paragraph.
+List<LabeledPart> labeledParts(Element element, Pattern label) {
+  final RenderObject? owner = element.renderObject;
+  final SemanticsNode? node = owner?.debugSemantics;
+  final parts = <LabeledPart>[];
+  if (owner is RenderBox && node != null && !node.isPartOfNodeMerging) {
+    node.visitChildren((SemanticsNode child) {
+      if (_matches(label, child.label) &&
+          !child.isInvisible &&
+          !child.flagsCollection.isHidden &&
+          !_hasOwnWidget(child, owner)) {
+        parts.add(LabeledPart._(element, owner, child));
+      }
+      return true;
+    });
+  }
+  return parts;
+}
+
+bool _hasOwnWidget(SemanticsNode node, RenderObject ancestor) {
+  var found = false;
+  ancestor.visitChildren((RenderObject child) {
+    found = found || child.debugSemantics == node || _hasOwnWidget(node, child);
+  });
+  return found;
+}
+
+/// See [labeledParts].
+class LabeledPart {
+  LabeledPart._(this._element, this._owner, this._node);
+
+  final Element _element;
+  final RenderBox _owner;
+  final SemanticsNode _node;
+
+  /// Its middle, in the view's coordinates.
+  Offset get center {
+    final Matrix4? transform = _node.transform;
+    final Offset middle = _node.rect.center;
+    return _owner.localToGlobal(
+      transform == null ? middle : MatrixUtils.transformPoint(transform, middle),
+    );
   }
 
-  for (final RenderView view in RendererBinding.instance.renderViews) {
-    final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-    if (root != null) {
-      visit(root);
-    }
+  /// Whether a finger on [center] would reach the widget.
+  bool get isHitTestable {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, center, View.of(_element).viewId);
+    return result.path.any((HitTestEntry entry) => entry.target == _owner);
   }
-  return found;
+
+  /// Runs its own tap action. False if it has none.
+  bool performTap() {
+    if (!_node.getSemanticsData().hasAction(SemanticsAction.tap)) {
+      return false;
+    }
+    _node.owner!.performAction(_node.id, SemanticsAction.tap);
+    return true;
+  }
 }
 
 void _describe(SemanticsNode node, int depth, List<String> lines) {
