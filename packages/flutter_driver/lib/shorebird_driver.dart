@@ -23,6 +23,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' show WidgetController;
 
 import 'src/common/deserialization_factory.dart';
+import 'src/common/find.dart';
 import 'src/common/handler_factory.dart';
 import 'src/common/message.dart';
 import 'src/common/text.dart';
@@ -93,10 +94,7 @@ class _ShorebirdDriver {
   Future<FlutterDriverExtension> _create() async {
     // Text entry emulation needs a test binding; the commands below type into
     // the focused field instead, which leaves the real keyboard working.
-    final extension = FlutterDriverExtension(
-      null,
-      false,
-      false,
+    final extension = _Extension(
       commands: <CommandExtension>[
         _EnterText(),
         _SendTextInputAction(),
@@ -124,6 +122,32 @@ class _ShorebirdDriver {
     }
   }
 }
+
+/// Flutter Driver's commands, with semantics on while one that finds by
+/// semantics label runs. Without them nothing has a label: a tap would wait
+/// until it timed out, and `waitForAbsent` would always succeed.
+class _Extension extends FlutterDriverExtension {
+  _Extension({super.commands}) : super(null, false, false);
+
+  @override
+  Future<Result> handleCommand(
+    Command command,
+    WidgetController prober,
+    CreateFinderFactory finderFactory,
+  ) {
+    Future<Result> run() => super.handleCommand(command, prober, finderFactory);
+    return command is CommandWithTarget && _findsByLabel(command.finder)
+        ? withSemantics(run)
+        : run();
+  }
+}
+
+bool _findsByLabel(SerializableFinder finder) => switch (finder) {
+  BySemanticsLabel() => true,
+  Ancestor(:final of, :final matching) ||
+  Descendant(:final of, :final matching) => _findsByLabel(of) || _findsByLabel(matching),
+  _ => false,
+};
 
 EditableTextState _focusedField() {
   final EditableTextState? field = FocusManager.instance.primaryFocus?.context

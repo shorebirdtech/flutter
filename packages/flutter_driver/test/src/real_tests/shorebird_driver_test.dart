@@ -127,6 +127,98 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets('taps what the screen text names, with semantics off', semanticsEnabled: false, (
+    WidgetTester tester,
+  ) async {
+    final taps = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              ElevatedButton(onPressed: () => taps.add('Go'), child: const Text('Go')),
+              ListTile(
+                title: const Text('Milk'),
+                subtitle: const Text('2 litres'),
+                onTap: () => taps.add('Milk'),
+              ),
+              CheckboxListTile(
+                title: const Text('Beta'),
+                value: false,
+                onChanged: (_) => taps.add('Beta'),
+              ),
+              const TextField(decoration: InputDecoration(labelText: 'Name')),
+            ],
+          ),
+          bottomNavigationBar: NavigationBar(
+            onDestinationSelected: (int index) => taps.add('tab $index'),
+            destinations: const <Widget>[
+              NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
+              NavigationDestination(icon: Icon(Icons.map), label: 'Map'),
+            ],
+          ),
+        ),
+      ),
+    );
+    final labels = <String>[
+      for (final String line in await screen())
+        if (RegExp(r'"(?:[^"\\]|\\.)*"').firstMatch(line) case final Match match)
+          jsonDecode(match[0]!) as String,
+    ];
+    expect(labels, hasLength(6));
+    for (final label in labels) {
+      await ok(<String, String>{
+        'command': 'tap',
+        'finderType': 'BySemanticsLabel',
+        'label': label,
+        'timeout': '5000',
+      });
+    }
+    expect(taps, unorderedEquals(<String>['Go', 'Milk', 'Beta', 'tab 0', 'tab 1']));
+    expect(tester.binding.semanticsEnabled, isFalse, reason: 'left on after the tap');
+  });
+
+  testWidgets('finds by label inside another finder', semanticsEnabled: false, (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Semantics(
+          container: true,
+          label: 'Box',
+          child: const SizedBox(key: ValueKey<String>('in')),
+        ),
+      ),
+    );
+    await ok(<String, String>{
+      'command': 'waitFor',
+      'timeout': '5000',
+      'finderType': 'Descendant',
+      'of': json.encode(<String, String>{'finderType': 'BySemanticsLabel', 'label': 'Box'}),
+      'matching': json.encode(<String, String>{
+        'finderType': 'ByValueKey',
+        'keyValueString': 'in',
+        'keyValueType': 'String',
+      }),
+      'matchRoot': 'false',
+      'firstMatchOnly': 'false',
+    });
+  });
+
+  testWidgets('a label on screen is not absent', semanticsEnabled: false, (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: Text('Hi')));
+    final Map<String, dynamic> result = await send(<String, String>{
+      'command': 'waitForAbsent',
+      'finderType': 'BySemanticsLabel',
+      'label': 'Hi',
+      'timeout': '300',
+    });
+    expect(result['isError'], true);
+    expect(result['response'], contains('Timeout'));
+  });
+
   test("an app's own driver takes over", () async {
     final handler = ShorebirdDriverHandler();
     Future<Map<String, dynamic>> answer(String name) async => <String, dynamic>{'by': name};

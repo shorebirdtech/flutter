@@ -60,12 +60,22 @@ const _notDrawing =
 
 /// What's on screen, one line for each thing a screen reader would stop at,
 /// in reading order, indented under what contains it.
-///
-/// Turns semantics on only while it reads them.
+Future<String> screenText() => withSemantics(() async {
+  final lines = <String>[];
+  for (final RenderView view in RendererBinding.instance.renderViews) {
+    final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
+    if (root != null) {
+      _describe(root, 0, lines);
+    }
+  }
+  return lines.isEmpty ? '(nothing on screen has a label or an action)' : lines.join('\n');
+});
+
+/// Runs [body] with semantics on and built, and lets go of them after.
 ///
 /// Throws if the app draws no frames, as when it's hidden or its window is
 /// covered: semantics are built at the end of one.
-Future<String> screenText() async {
+Future<T> withSemantics<T>(Future<T> Function() body) async {
   // Only debug mode asserts this, and an app can run an engine with no UI.
   if (!WidgetsBinding.instance.isRootWidgetAttached) {
     throw StateError('This engine shows no UI: runApp has not been called.');
@@ -80,14 +90,7 @@ Future<String> screenText() async {
       const Duration(seconds: 5),
       onTimeout: () => throw StateError(_notDrawing),
     );
-    final lines = <String>[];
-    for (final RenderView view in RendererBinding.instance.renderViews) {
-      final SemanticsNode? root = view.owner?.semanticsOwner?.rootSemanticsNode;
-      if (root != null) {
-        _describe(root, 0, lines);
-      }
-    }
-    return lines.isEmpty ? '(nothing on screen has a label or an action)' : lines.join('\n');
+    return await body();
   } finally {
     handle.dispose();
   }
