@@ -1409,6 +1409,14 @@ class RenderEditable extends RenderBox
     );
   }
 
+  // Shorebird: as RenderParagraph does. Upstream keeps the old nodes, which fail
+  // to attach once semantics are back on, and the driver turns them off and on.
+  @override
+  void clearSemantics() {
+    super.clearSemantics();
+    _cachedChildNodes = null;
+  }
+
   @override
   void assembleSemanticsNode(
     SemanticsNode node,
