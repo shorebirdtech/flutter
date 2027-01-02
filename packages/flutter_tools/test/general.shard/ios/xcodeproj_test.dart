@@ -265,6 +265,21 @@ void main() {
     expect(fakeProcessManager, hasNoRemainingExpectations);
   });
 
+  testWithoutContext('xcrun runs without the shorebird download token', () {
+    platform.environment = const <String, String>{'SHOREBIRD_DOWNLOAD_TOKEN': 'token'};
+    fakeProcessManager.addCommands(const <FakeCommand>[kWhichSysctlCommand, kARMCheckCommand]);
+
+    expect(xcodeProjectInterpreter.xcrunCommand(), <String>[
+      '/usr/bin/env',
+      '-u',
+      'SHOREBIRD_DOWNLOAD_TOKEN',
+      '/usr/bin/arch',
+      '-arm64e',
+      'xcrun',
+    ]);
+    expect(fakeProcessManager, hasNoRemainingExpectations);
+  });
+
   testUsingContext(
     'xcodebuild build settings is empty when xcodebuild failed to get the build settings',
     () async {
