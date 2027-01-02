@@ -385,7 +385,11 @@ mixin CommandHandlerFactory {
     final ContainerLayer? layer = renderView.layer;
     final offsetLayer = layer! as OffsetLayer;
     final ui.Image image = await offsetLayer.toImage(renderView.paintBounds);
-    final ui.ImageByteFormat format = ui.ImageByteFormat.values[screenshotCommand.format.index];
+    // Shorebird: by name, since the web's enum has fewer values. Upstream goes
+    // by index, which throws there.
+    final ui.ImageByteFormat format = ui.ImageByteFormat.values.byName(
+      screenshotCommand.format.name,
+    );
     final ByteData buffer = (await image.toByteData(format: format))!;
     return ScreenshotResult(buffer.buffer.asUint8List());
   }

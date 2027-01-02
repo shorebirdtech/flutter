@@ -10,6 +10,7 @@ import '../../build_info.dart';
 import '../../dart/package_map.dart';
 import '../../flutter_plugins.dart';
 import '../../project.dart';
+import '../../shorebird/shorebird_driver.dart';
 import '../build_system.dart';
 
 /// Generates a new `./dart_tool/flutter_build/dart_plugin_registrant.dart`
@@ -39,7 +40,12 @@ class DartPluginRegistrantTarget extends Target {
         environment.defines[kTargetFile] ?? environment.fileSystem.path.join('lib', 'main.dart');
     final File mainFile = environment.fileSystem.file(targetFilePath);
 
-    await generateMainDartWithPluginRegistrant(project, packageConfig, mainFile);
+    await generateMainDartWithPluginRegistrant(
+      project,
+      packageConfig,
+      mainFile,
+      shorebirdDriver: shorebirdDriverPackageConfig(environment) != null,
+    );
   }
 
   @override

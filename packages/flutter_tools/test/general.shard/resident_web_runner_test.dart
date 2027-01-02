@@ -236,6 +236,31 @@ name: my_app
     },
   );
 
+  // Shorebird: upstream's entry point never registers Flutter Driver.
+  testUsingContext(
+    'the generated entry point registers Flutter Driver when the build has it',
+    () async {
+      final options = DebuggingOptions.enabled(
+        BuildInfo.debug.copyWith(dartDefines: <String>['flutter.shorebird_driver=true']),
+      );
+      final ResidentRunner runner = setUpResidentRunner(flutterDevice, debuggingOptions: options);
+      fakeVmServiceHost = FakeVmServiceHost(requests: kAttachExpectations.toList());
+      setupMocks();
+      final connected = Completer<DebugConnectionInfo>();
+      unawaited(runner.run(connectionInfoCompleter: connected));
+      await connected.future;
+      expect(
+        fileSystem.file(webDevFS.mainUri).readAsStringSync(),
+        contains('shorebird_driver.registerShorebirdDriver();'),
+      );
+    },
+    overrides: <Type, Generator>{
+      FileSystem: () => fileSystem,
+      ProcessManager: () => processManager,
+      Pub: ThrowingPub.new,
+    },
+  );
+
   testUsingContext(
     'Can successfully run and connect to vmservice',
     () async {

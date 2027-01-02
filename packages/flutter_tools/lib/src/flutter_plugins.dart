@@ -888,6 +888,9 @@ const _dartPluginRegistryForNonWebTemplate =
 // @dart = {{dartLanguageVersion}}
 
 import 'dart:io'; // flutter_ignore: dart_io_import.
+{{#shorebirdDriver}}
+import 'package:flutter_driver/shorebird_driver.dart' as shorebird_driver;
+{{/shorebirdDriver}}
 {{#android}}
 import 'package:{{pluginName}}/{{dartFileName}}' as {{pluginName}};
 {{/android}}
@@ -909,6 +912,9 @@ class _PluginRegistrant {
 
   @pragma('vm:entry-point')
   static void register() {
+    {{#shorebirdDriver}}
+    shorebird_driver.registerShorebirdDriver();
+    {{/shorebirdDriver}}
     if (Platform.isAndroid) {
       {{#android}}
 $_dartPluginRegisterWith
@@ -2009,8 +2015,10 @@ bool _hasPluginInlineDartImpl(Plugin plugin, String platformKey) {
 Future<void> generateMainDartWithPluginRegistrant(
   FlutterProject rootProject,
   PackageConfig packageConfig,
-  File mainFile,
-) async {
+  File mainFile, {
+  // Shorebird: also register Flutter Driver. Upstream has only plugins here.
+  bool shorebirdDriver = false,
+}) async {
   final List<Plugin> plugins = await findPlugins(rootProject, logger: globals.logger);
   final List<PluginInterfaceResolution> resolutions = resolvePlatformImplementation(
     plugins,
@@ -2023,6 +2031,7 @@ Future<void> generateMainDartWithPluginRegistrant(
   );
   final templateContext = <String, Object>{
     'dartLanguageVersion': entrypointVersion.toString(),
+    'shorebirdDriver': shorebirdDriver,
     AndroidPlugin.kConfigKey: <Object?>[],
     IOSPlugin.kConfigKey: <Object?>[],
     LinuxPlugin.kConfigKey: <Object?>[],
@@ -2030,7 +2039,7 @@ Future<void> generateMainDartWithPluginRegistrant(
     WindowsPlugin.kConfigKey: <Object?>[],
   };
   final File newMainDart = rootProject.dartPluginRegistrant;
-  if (resolutions.isEmpty) {
+  if (resolutions.isEmpty && !shorebirdDriver) {
     try {
       if (newMainDart.existsSync()) {
         await newMainDart.delete();

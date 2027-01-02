@@ -24,6 +24,7 @@ import '../common/find.dart';
 import '../common/handler_factory.dart';
 import '../common/message.dart';
 import '_extension_io.dart' if (dart.library.js_interop) '_extension_web.dart';
+import 'shorebird_driver_handler.dart';
 
 const String _extensionMethodName = 'driver';
 
@@ -74,7 +75,11 @@ class _DriverBinding extends BindingBase
       finders: finders ?? const <FinderExtension>[],
       commands: commands ?? const <CommandExtension>[],
     );
-    registerServiceExtension(name: _extensionMethodName, callback: extension.call);
+    // Shorebird: `flutter run` may have registered the extension already, and
+    // registering it twice throws. Upstream always registers it here.
+    if (!shorebirdDriverHandler.takeOver(extension.call)) {
+      registerServiceExtension(name: _extensionMethodName, callback: extension.call);
+    }
     if (kIsWeb) {
       registerWebServiceExtension(extension.call);
     }

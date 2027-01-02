@@ -16,6 +16,7 @@ import '../../devfs.dart';
 import '../../isolated/native_assets/dart_hook_result.dart';
 import '../../project.dart';
 import '../../shorebird/shorebird_aot_tools.dart';
+import '../../shorebird/shorebird_driver.dart';
 import '../../shorebird/shorebird_kernel.dart';
 import '../../shorebird/shorebird_tfa_facts.dart';
 import '../build_system.dart';
@@ -201,7 +202,10 @@ class KernelSnapshot extends Target {
     final buildMode = BuildMode.fromCliName(buildModeEnvironment);
     final String targetFile =
         environment.defines[kTargetFile] ?? environment.fileSystem.path.join('lib', 'main.dart');
-    final File packagesFile = findPackageConfigFileOrDefault(environment.projectDir);
+    // Shorebird-specific: a `flutter run` build also has flutter_driver.
+    final File packagesFile =
+        shorebirdDriverPackageConfig(environment) ??
+        findPackageConfigFileOrDefault(environment.projectDir);
     final String targetFileAbsolute = environment.fileSystem.file(targetFile).absolute.path;
     // everything besides 'false' is considered to be enabled.
     final trackWidgetCreation = environment.defines[kTrackWidgetCreation] != 'false';
